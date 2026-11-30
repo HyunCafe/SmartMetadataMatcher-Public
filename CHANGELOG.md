@@ -1,6 +1,6 @@
 # Changelog
 
-> v0.5.115 is now the public development-source snapshot, not a published binary. The entries below retain their original candidate context and acceptance status; see [current release readiness](RELEASE_READINESS.md).
+> v0.5.115 is the current public development-source snapshot and is available as an [experimental pre-release](https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.115-preview.1). The entries below retain their original candidate context; see [current release readiness](RELEASE_READINESS.md) for later acceptance evidence.
 
 ## v0.5.115 - Direct scan selection (candidate)
 

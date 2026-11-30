@@ -4,11 +4,11 @@
 
 **Intelligent metadata enrichment for Playnite libraries.**
 
-Resolve difficult game identities, fill missing metadata and artwork, and review many games in one workspace — without confusing platforms, editions or releases.
+Evidence-based game identity resolution, safe metadata automation and multi-game review — built through human-directed AI engineering and native desktop testing.
 
 ![Development version](https://img.shields.io/badge/development-v0.5.115-00a6d6?style=flat-square) ![Playnite](https://img.shields.io/badge/Playnite-10%20Desktop-1768ac?style=flat-square) ![Stack](https://img.shields.io/badge/C%23-WPF%20%2F%20.NET%204.6.2-7855ad?style=flat-square) ![Status](https://img.shields.io/badge/status-development%20source-d6a34a?style=flat-square)
 
-[Download preview](#download-and-install) · [Workflow](#the-workflow) · [Interactive review](#interactive-multi-game-review) · [Matching engine](#matching-engine) · [Engineering](#engineering-and-validation) · [Build from source](#build-from-source)
+[Download preview](#download-and-install) · [Workflow](#the-workflow) · [Interactive review](#interactive-multi-game-review) · [Matching engine](#matching-engine) · [Engineering](#engineering-and-validation) · [AI engineering case study](Docs/AI_ENGINEERING_CASE_STUDY.md) · [Build from source](#build-from-source)
 
 </div>
 
@@ -17,6 +17,28 @@ Resolve difficult game identities, fill missing metadata and artwork, and review
 ![Native Playnite library workspace in v0.5.115, showing a selected 20-game scan and separate all-shown action](Docs/readme/development-v05115-scan.png)
 
 *Actual v0.5.115 runtime: standard row selection, direct selected-game and all-shown actions, optional review-first mode and progress feedback.*
+
+## Engineering at a glance
+
+| Engineering challenge | Approach |
+| --- | --- |
+| Ambiguous entity resolution | Investigate competing identities using title, alias, edition, platform and release evidence; defer unresolved matches instead of guessing. |
+| Safe automation | One authorized scan, missing-only automatic writes, durable identity decisions, a shared journaled writer and conditional undo. |
+| Efficiency and fault tolerance | Bounded provider requests, incremental persistence, evidence reuse and verified-first processing in bounded waves. |
+| AI-assisted development | Human-directed architecture, independent model-assisted reviews, regression fixtures, Git checkpoints and native acceptance. |
+
+**Public verification:** [Windows build, test and package CI passed](https://github.com/HyunCafe/SmartMetadataMatcher-Public/actions/runs/46514903692) on public commit `d8369e2` (November 30, 2026). A native selected-scope scan also processed all 20 selected games and recorded one automatic import. Full native acceptance remains open.
+
+| Historical measured workload | Before | After |
+| --- | ---: | ---: |
+| In-process matcher, v0.5.76 → v0.5.77 | 784 ms | 126 ms |
+| Cache checkpoint persistence, v0.5.77 → v0.5.79 | 404 ms | 119 ms |
+| Disposable Playnite 12-game read-only scan, v0.5.77 → v0.5.79 | 18.09 s | 9.49 s |
+
+These are specific older-version workloads, not current whole-library benchmarks or population-level accuracy claims. See the [evaluation record](Docs/EVALUATION.md) for workload details and limitations.
+
+**Technical reviewers:** [AI engineering case study](Docs/AI_ENGINEERING_CASE_STUDY.md) · [Architecture](Docs/ARCHITECTURE.md) · [Regression tests](Tests/) · [Release gates](Docs/RELEASE_GATE.md)
+
 
 ## Why this project exists
 
@@ -99,7 +121,7 @@ flowchart TD
 
 | Check | Latest verified status |
 | --- | --- |
-| Windows Release build | Passed on v0.5.115 candidate |
+| Windows Release build | Passed on v0.5.115 candidate; [public Windows CI passed](https://github.com/HyunCafe/SmartMetadataMatcher-Public/actions/runs/46514903692) |
 | Offline C# tests and package integrity | Passed |
 | Full source regression gate | 52 scripts passed |
 | Native UI and selected scope | Observed: exactly 20 selected games processed |
@@ -159,6 +181,8 @@ Complete representative review-first batch acceptance and conditional undo; vali
 I started Smart Metadata Matcher to solve a problem in my own game library. I direct the product vision, requirements, system design, trade-offs and acceptance testing, and use AI as an implementation and research partner. I work iteratively: examine real behavior, challenge assumptions, test general rules against counterexamples, review changes independently, and verify the exact candidate before integration. The interface evolved through real Playnite testing, not just mockups.
 
 AI-assisted development is part of the project's engineering process, not a claim that every line was written manually or that the implementation is fully validated. I remain responsible for review, testing and release decisions.
+
+[Read the AI engineering case study](Docs/AI_ENGINEERING_CASE_STUDY.md) for collaboration methods, architecture decisions, measured progress and remaining acceptance gates.
 
 Maintained by **HyunCafe**.
 

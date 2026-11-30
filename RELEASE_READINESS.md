@@ -4,7 +4,7 @@
 
 | Evidence | Status |
 | --- | --- |
-| v0.5.115 development candidate Windows Release build, offline C# tests, 52 source scripts and package integrity | Passed in maintainer's Windows environment; not a claim of CI success on the new public commit |
+| v0.5.115 development candidate Windows Release build, offline C# tests, 52 source scripts and package integrity | Passed in maintainer's Windows environment; [public Windows CI also passed](https://github.com/HyunCafe/SmartMetadataMatcher-Public/actions/runs/46514903692) on commit `d8369e2` |
 | Native Playnite 10 selected-scope automatic scan | 20 selected, 20 processed; one recorded import, 11 no changes, seven catalog limits, one incomplete |
 | Native identity confirmation | Earlier v0.5.113 run saved ten identities; no additional fields proposed |
 | Review-first batch writes, cancellation and supported undo on the current candidate | Pending |
