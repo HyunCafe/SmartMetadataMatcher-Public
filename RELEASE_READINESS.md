@@ -1,6 +1,6 @@
 # Release readiness
 
-**November 30, 2026 — public development source v0.5.115.** The application source and tests are the audited export of the latest development checkpoint; public build/documentation adaptations are separate. The downloadable [v0.5.17-beta.1](https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.17-beta.1) remains the only approved public package. No v0.5.115 release is published.
+**November 30, 2026 — public development source v0.5.115.** The application source and tests are the audited export of the latest development checkpoint; public build/documentation adaptations are separate. The downloadable [v0.5.17-beta.1](https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.17-beta.1) remains available. The [v0.5.115 experimental pre-release](https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.115-preview.1) is now published with outstanding runtime limitations.
 
 | Evidence | Status |
 | --- | --- |

@@ -8,11 +8,11 @@ Resolve difficult game identities, fill missing metadata and artwork, and review
 
 ![Development version](https://img.shields.io/badge/development-v0.5.115-00a6d6?style=flat-square) ![Playnite](https://img.shields.io/badge/Playnite-10%20Desktop-1768ac?style=flat-square) ![Stack](https://img.shields.io/badge/C%23-WPF%20%2F%20.NET%204.6.2-7855ad?style=flat-square) ![Status](https://img.shields.io/badge/status-development%20source-d6a34a?style=flat-square)
 
-[Download beta](#download-and-install) · [Workflow](#the-workflow) · [Interactive review](#interactive-multi-game-review) · [Matching engine](#matching-engine) · [Engineering](#engineering-and-validation) · [Build from source](#build-from-source)
+[Download preview](#download-and-install) · [Workflow](#the-workflow) · [Interactive review](#interactive-multi-game-review) · [Matching engine](#matching-engine) · [Engineering](#engineering-and-validation) · [Build from source](#build-from-source)
 
 </div>
 
-> **Current public source: v0.5.115 · November 30, 2026.** This repository contains the latest audited development source, not a new binary release. The downloadable [v0.5.17-beta.1][beta] is older and does not include the interface below. Native review-first batch imports, cancellation, undo and interrupted-write recovery still require acceptance.
+> **Current public source: v0.5.115 · November 30, 2026.** The current development build is available as an experimental [v0.5.115 pre-release][preview]. The older [v0.5.17-beta.1][beta] remains available. Native review-first batch imports, cancellation, undo and interrupted-write recovery still require acceptance.
 
 ![Native Playnite library workspace in v0.5.115, showing a selected 20-game scan and separate all-shown action](Docs/readme/development-v05115-scan.png)
 
@@ -134,12 +134,12 @@ The supported build entry point runs the full source gate, compiles the plugin, 
 
 ## Download and install
 
-**[Download v0.5.17-beta.1][beta]** from GitHub Releases. The older beta has its own review interface and does not contain the development features shown above.
+**[Download v0.5.115 Preview 1][preview]** from GitHub Releases. Back up your library and extension data before testing. The previous [v0.5.17 beta][beta] remains available. The older beta has its own review interface and does not contain the development features shown above.
 
 1. Download the `.pext` and release checksums; verify the package SHA-256 against the release's `SHA256SUMS.txt`.
 2. Open the `.pext` with Playnite 10 Desktop and restart. Open **Main menu → Extensions → Smart Metadata Matcher**.
 3. In IGDB settings, enter your own Twitch developer Client ID and Client Secret, test the connection and save. See [IGDB account setup](https://api-docs.igdb.com/#account-creation).
-4. Back up both the Playnite library and extension data. Begin with a small reviewed batch. The beta uses **Apply verified matches** and **Review matches** rather than the newer direct-scan interface.
+4. Back up both the Playnite library and extension data. Begin with a small reviewed batch. The new preview supports direct selected-game scanning and optional review-first operation.
 
 <details>
 <summary>Older downloadable beta interface</summary>
@@ -150,7 +150,7 @@ The supported build entry point runs the full source gate, compiles the plugin, 
 
 ## Roadmap
 
-Complete representative review-first batch acceptance and conditional undo; validate cancellation and deliberate interruption recovery on a disposable profile; then investigate remaining identity and artwork limitations using per-game evidence. Recovery acceptance remains a release blocker. Publish a new beta only after the release gates pass.
+Complete representative review-first batch acceptance and conditional undo; validate cancellation and deliberate interruption recovery on a disposable profile; then investigate remaining identity and artwork limitations using per-game evidence. Recovery acceptance remains a production-release blocker. The experimental preview is available with explicit limitations.
 
 ---
 
@@ -165,3 +165,5 @@ Maintained by **HyunCafe**.
 [Contributing](CONTRIBUTING.md) · [MIT License](LICENSE) · [Public beta][beta] · [Report an issue](https://github.com/HyunCafe/SmartMetadataMatcher-Public/issues)
 
 [beta]: https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.17-beta.1
+
+[preview]: https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.115-preview.1
