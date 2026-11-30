@@ -24,6 +24,11 @@ internal static class WorkspaceReviewHandoffTests
         ok(!handoff.Includes(c) && !handoff.Includes(Guid.Empty), "unselected and empty IDs blocked");
         ok(handoff.Filter(new [] { a, c, b }, id => id).SequenceEqual(new [] { a, b }), "ordered only-selected projection");
         ok(handoff.Filter(new [] { c }, id => id).Count == 0, "no unrelated fallback");
+        var reduced = handoff.Excluding(new HashSet<Guid> { a, c });
+        ok(reduced.Count == 1 && reduced.Filter(new[] { a, b, c }, id => id).SequenceEqual(new[] { b }),
+            "one survivor stays in scope and unrelated IDs cannot enter");
+        ok(handoff.Count == 2 && handoff.Includes(a), "reducing a review leaves its original selection intact");
+        ok(reduced.Excluding(new HashSet<Guid> { b }) == null, "all excluded leaves no review");
         ok(WorkspaceReviewHandoff.CanMark(false, false, false), "unresolved match markable");
         ok(!WorkspaceReviewHandoff.CanMark(true, false, false), "completed blocked");
         ok(!WorkspaceReviewHandoff.CanMark(false, true, false), "ignored blocked");

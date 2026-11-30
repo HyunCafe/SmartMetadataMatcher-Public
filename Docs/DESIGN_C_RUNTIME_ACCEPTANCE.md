@@ -1,27 +1,19 @@
-# Design C — Playnite runtime acceptance (pending)
+# Native Playnite acceptance — v0.5.115 development source
 
-**Status:** A source-level build, the Playnite `.pext` installer, and offline synthetic tests do not establish real metadata import, conditional undo, cancellation or crash recovery. Preserve Classic as a fallback until these cases pass.
+Use a disposable Playnite 10 profile and a paired, restorable library and extension-data backup for acceptance, especially fault tests. Identify the exact package SHA-256 and source commit. Do not confuse build success with runtime acceptance.
 
-## Required isolated environment
+| Scenario | Required observation |
+| --- | --- |
+| Installation/update | Opens in Playnite; previous settings and supported history remain readable |
+| Selected versus all-shown scan | Exact named game IDs and counts; empty selections never expand to full view; filters and keyboard selection behave predictably |
+| Automatic scan | Verified missing-only writes; existing values, names, ROMs and launch actions retained; catalog limits, reviews and incomplete checks distinct |
+| Review first | No metadata writes before approval; compare fields across multiple games; exact current proposals and selected IDs shown |
+| Identity discovery | Rank compatible candidates; distinguish leads from verified decisions; recheck chosen exact records; preserve pending selections |
+| Approval and stale data | Approve only selected verified proposals; changed live data blocks affected write; unaffected choices remain available |
+| History and undo | Record precise before/after values and media operations; conditional undo restores only safe changes; current unrelated edits retained |
+| Cancellation | Stop at a safe boundary; completed operations remain consistent; no unauthorized writes |
+| Interrupted writes | Inject failure during prepare, media staging and commit in disposable data; restart, inspect journal and recovery status; no duplicate or speculative cleanup |
 
-Use a **separate disposable Playnite 10 installation/profile** with a small test library and **back up both its Playnite database and extension user-data folder together** before any import. Prefer test games with intentionally blank metadata and copies of safe test media. Do **not** attempt these cases on the only copy of a real library or remove recovery journals as a workaround. Record the `.pext` version/hash and restore path privately; do not upload credentials or a private library export.
+## Recorded observations
 
-## Minimal acceptance sequence
-
-| Order | Scenario | Evidence needed |
-| --- | --- | --- |
-| 1 | Install/update matching preview; launch Design C; inspect field-preview clicks, keyboard focus and the draft-editor prerequisite | Preview stays read-only; normal clicks do not mark/edit fields; draft unavailable until fresh exact-ID check; Classic still opens |
-| 2 | Scan 3–5 mixed test titles including one unclear identity, one clean identity and one populated field | Unknown/edition mismatch goes to review; existing values remain unchanged; new entries enter without full-rescan requirement |
-| 3 | Choose one explicit exact-ID identity; fetch live available fields; open draft and final comparison; **cancel before approval** | Cancel causes **zero** Playnite metadata writes and **zero** newly applied journal items |
-| 4 | With backup verified, approve one missing-field import | Only approved fields are written; safe display-title cleanup is automatic where identity is eligible and must match the exact reviewed title (unconfirmed smart-inferred titles stay unchanged); ROM paths and launch actions remain unchanged |
-| 5 | Close/relaunch Playnite, then **undo latest** | Changed fields restore only when current values still match the journal; history remains intact |
-| 6 | Two successive approved imports; select contiguous newest-first History items and undo | Newest-first constraint enforced; older/noncontiguous selections blocked; no later manual changes overwritten |
-| 7 | Modify a previously imported field manually, then attempt undo | Must fail safely or skip conflicting field with explicit warning, not overwrite manual edit |
-| 8 | Explicitly confirmed batch and fresh-strict batch with at least one ambiguous/wrong-platform title | Live identity preflight, per-game outcomes, and approval gate; cancellation/partial success must match actual journal entries |
-| 9 | Controlled interruption **only on the disposable profile** during an import/artwork stage; relaunch | Recovery ledger consistent or fail-closed; further writes blocked while recovery unresolved; no fabricated rollback claim |
-
-**Stop immediately** on unexpected live writes, metadata discrepancy, missing backups, or inconsistent journal/recovery state. Save screenshots of the affected UI (redact personal data) and a small chronological log: action, expected result, observed result. Do not mark a test pass without actually observing the operation inside Playnite.
-
-## Reporting into continuity
-
-Record each observed Playnite acceptance result, test environment, and remaining blocker in the public release checklist or an issue, without claiming unobserved passes. Record import, undo, and recovery separately. The feature-parity gate in `Docs/DESIGN_C_FEATURE_PARITY_GATE.md` remains authoritative for Classic retirement.
+The private development build v0.5.115 ran a 20-game selected-scope scan in a real library of 1,367 games. History recorded one import; selected imported metadata and cover were visible in Playnite. The exact platform-specific artwork remains questionable. Earlier v0.5.113 batch confirmation saved ten identities without metadata proposals. These observations do not establish full batch import, cancellation, undo or recovery acceptance for a newly built public candidate. See [release readiness](../RELEASE_READINESS.md).

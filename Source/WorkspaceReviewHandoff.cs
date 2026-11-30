@@ -39,6 +39,11 @@ namespace SmartMetadataMatcher
         }
         internal int Count { get { return ids.Count; } }
         internal bool Includes(Guid gameId) { return ids.Contains(gameId); }
+        internal WorkspaceReviewHandoff Excluding(ISet<Guid> excluded)
+        {
+            var remaining = ids.Where(id => !excluded.Contains(id)).ToList();
+            return remaining.Count == 0 ? null : new WorkspaceReviewHandoff(remaining);
+        }
         internal List<T> Filter<T>(IEnumerable<T> source, Func<T, Guid> gameId)
         {
             if (source == null) throw new ArgumentNullException("source");

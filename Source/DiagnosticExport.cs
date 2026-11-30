@@ -32,7 +32,7 @@ namespace SmartMetadataMatcher
                 .Select(g => new GameDescriptor {
                     Id = g.Id,
                     Name = g.Name,
-                    Platform = g.Platforms == null ? "" : String.Join(", ", g.Platforms.Select(p => p.Name)),
+                    Platform = CatalogCore.PlatformLabel(g.Platforms == null ? null : g.Platforms.Select(p=>p.Name)),
                     Source = g.Source == null ? "" : g.Source.Name
                 }).ToList())
                 .ToDictionary(p => p.Id);
@@ -45,7 +45,7 @@ namespace SmartMetadataMatcher
                 records.Add(new DiagnosticRecord {
                     Id = game.Id,
                     Name = game.Name ?? "",
-                    Platform = game.Platforms == null ? "" : String.Join(", ", game.Platforms.Select(p => p.Name)),
+                    Platform = CatalogCore.PlatformLabel(game.Platforms == null ? null : game.Platforms.Select(p=>p.Name)),
                     Source = game.Source == null ? "" : game.Source.Name,
                     HasCover = !String.IsNullOrWhiteSpace(game.CoverImage),
                     HasBackground = !String.IsNullOrWhiteSpace(game.BackgroundImage),

@@ -48,21 +48,9 @@ internal static class CatalogEnrichmentNeedsTests
         Check(!CatalogEnrichmentNeeds.IsSeriesOnly(257),"Series and description is not Series-only");
         Check(CatalogEnrichmentNeeds.Priority(256)>CatalogEnrichmentNeeds.Priority(1),
             "optional Series-only scans are queued after meaningful gaps");
-        Check(CatalogEnrichmentNeeds.VisibleInMissingScope(256,0) &&
-              CatalogEnrichmentNeeds.VisibleInMissingScope(256,2) &&
-              !CatalogEnrichmentNeeds.VisibleInMissingScope(256,1),
-            "Series-only can be displayed explicitly without hiding it from all results");
-        Check(CatalogEnrichmentNeeds.VisibleInMissingScope(257,1) &&
-              !CatalogEnrichmentNeeds.VisibleInMissingScope(257,2),
-            "games missing Series and important fields remain in main view");
-        Check(!CatalogEnrichmentNeeds.VisibleInMissingScope(1,2),
-            "non-Series games are excluded from optional Series-only view");
-        Check(CatalogEnrichmentNeeds.VisibleInMissingScope(16,1) &&
-            CatalogEnrichmentNeeds.VisibleInMissingScope(257,1),
-            "release-only and mixed Series gaps remain meaningful");
-        Check(!CatalogEnrichmentNeeds.VisibleInMissingScope(256,1) &&
-            CatalogEnrichmentNeeds.VisibleInMissingScope(256,2),
-            "low-priority Series-only can be isolated without removing games");
+        Check(CatalogEnrichmentNeeds.Priority(256)>CatalogEnrichmentNeeds.Priority(16),"release-only gaps prioritized over Series-only");
+        Check(CatalogEnrichmentNeeds.Priority(257)==CatalogEnrichmentNeeds.Priority(1),"mixed Series and description remain meaningful");
+        Check(CatalogEnrichmentNeeds.Count(256)==1 && CatalogEnrichmentNeeds.Count(257)==2,"Series remains a supported missing field");
         Console.WriteLine("PASS: "+checks+" supported-field discovery and shared-stage recovery checks.");
     }
 }

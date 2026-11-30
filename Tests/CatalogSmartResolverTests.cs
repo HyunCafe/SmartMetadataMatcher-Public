@@ -93,8 +93,13 @@ internal static class CatalogSmartResolverTests
         bladeLaterPort.ReleaseDates=new List<CatalogRelease>(); // no dated PSP release for port
         var blade=I("Blade Dancer Lineage Of Light","Sony PlayStation Portable");
         var bladeResult=Resolve(blade,true,bladeOriginal,bladeLaterPort);
-        Expect(bladeResult.SmartAutoEvidence && bladeResult.Game.Id==23115,
-            "original PSP title outranks an undated same-name port referencing it");
+        Expect(!bladeResult.SmartAutoEvidence,
+            "an undated port that still lists PSP remains a credible rival");
+        bladeLaterPort.PlatformIds=new List<long>{130};
+        Expect(Resolve(blade,true,bladeOriginal,bladeLaterPort).Game.Id==23115 &&
+            Resolve(blade,true,bladeOriginal,bladeLaterPort).SmartAutoEvidence,
+            "known incompatible platform excludes a same-name port");
+        bladeLaterPort.PlatformIds=new List<long>{38};
         bladeLaterPort.ReleaseDates=new List<CatalogRelease>{
             new CatalogRelease{PlatformId=38,Year=2023}};
         Expect(!Resolve(blade,true,bladeOriginal,bladeLaterPort).SmartAutoEvidence,
@@ -153,6 +158,29 @@ internal static class CatalogSmartResolverTests
             "locally existing release year can disambiguate distant-year homonyms");
         result=Resolve(I("Sengoku","PC (Windows)",2011),true,a,G(8002,"Sengoku",6,0,2012));
         Expect(!result.SmartAutoEvidence,"close-year homonyms cannot be disambiguated");
+        // Runtime cache replay: one ID has early access and full release dates.
+        var later=G(180876,"Astral Ascent",6,0,2022);
+        later.ReleaseDates.Add(new CatalogRelease{PlatformId=6,Year=2023});
+        var full=I("Astral Ascent","PC (Windows)",2023);
+        Expect(CatalogSmartResolver.LiveIdentityCompatible(full,later),
+            "exact later target-platform release corroborates identity");
+        Expect(CatalogCore.CanAutoPlan(CatalogCore.Choose(full,new[]{later})),
+            "same multi-date record passes the ordinary strict gate");
+        Expect(CatalogSmartResolver.LiveIdentityCompatible(I("Astral Ascent","PC (Windows)",2022),later),
+            "earlier listed target-platform release still passes");
+        later.ReleaseDates.Add(new CatalogRelease{PlatformId=24,Year=2024});
+        Expect(!CatalogSmartResolver.LiveIdentityCompatible(I("Astral Ascent","PC (Windows)",2024),later),
+            "different platform's date does not corroborate identity");
+        Expect(!CatalogSmartResolver.LiveIdentityCompatible(I("Astral Ascent","PC (Windows)",2025),later),
+            "unlisted local year remains a contradiction");
+        Expect(!Resolve(full,true,later,G(180877,"Astral Ascent",6,0,2023)).SmartAutoEvidence,
+            "same-year homonym remains unresolved despite earlier release date");
+        Expect(Resolve(full,true,later,G(180878,"Astral Ascent",6,0,2000)).SmartAutoEvidence,
+            "later known date distinguishes distant-year homonyms");
+        var sameId=G(180876,"Astral Ascent",6,0,2022);
+        sameId.ReleaseDates.Add(new CatalogRelease{PlatformId=6,Year=2024});
+        Expect(!Resolve(full,true,later,sameId).SmartAutoEvidence,
+            "conflicting date sets for same ID remain review");
         var alias=G(246318,"Flame Beetles"); alias.Aliases.Add("Bump Bomb");
         Expect(!Resolve(I("Bump Bomb"),true,alias).SmartAutoEvidence,
             "unrelated official game matched through an alias stays review");
@@ -263,9 +291,8 @@ internal static class CatalogSmartResolverTests
         var port=G(91005,"Cobalt Harbor",38,11,2023);
         port.ParentGameId=original.Id;
         port.ReleaseDates=new List<CatalogRelease>();
-        Expect(Resolve(I("Cobalt Harbor","PlayStation Portable"),true,port,original).SmartAutoEvidence &&
-            Resolve(I("Cobalt Harbor","PlayStation Portable"),true,port,original).Game.Id==original.Id,
-            "the port-lineage rule works without a known title");
+        Expect(!Resolve(I("Cobalt Harbor","PlayStation Portable"),true,port,original).SmartAutoEvidence,
+            "a parent link cannot eliminate a same-platform port without comparative evidence");
         port.ParentGameId=null;
         Expect(!Resolve(I("Cobalt Harbor","PlayStation Portable"),true,port,original).SmartAutoEvidence,
             "a same-name port without a confirmed parent remains a rival");
@@ -275,6 +302,13 @@ internal static class CatalogSmartResolverTests
         Expect(CatalogSmartResolver.MergeCandidates(new[]{duplicateSparse,duplicateRich})[0].GameTypeId==0,
             "duplicate ID merges prefer a fully typed and platform-dated record");
         var q=CatalogSmartResolver.BuildPrefixQuery("Crash Bandicoot 2","Game Boy Advance");
+        var tagged=I("Lantern Atlas GBA",localYear:2004);
+        var dated=G(801,"Lantern Atlas");
+        Expect(Resolve(tagged,true,dated).SmartAutoEvidence,"bare platform suffix and independent exact release context");
+        Expect(!Resolve(tagged,true,dated,G(802,"Lantern Atlas GBA")).SmartAutoEvidence,
+            "the literal title remains a live rival for a dated platform suffix");
+        tagged.LocalReleaseFromMatcher=true;
+        Expect(!Resolve(tagged,true,dated).SmartAutoEvidence,"a matcher-written date cannot corroborate a platform suffix");
         Expect(q.Contains("where platforms = 24")&&q.Contains("limit 101")&&q.Contains("game_type"),
             "bounded platform-specific expanded IGDB query");
         Expect(CatalogSmartResolver.BuildPrefixQuery("Halo\"; where id = 1;","PC (Windows)")=="",

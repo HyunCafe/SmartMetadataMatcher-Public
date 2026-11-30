@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Design C native ignore/restore workflow source-invariants; run on complete checkout."""
 from pathlib import Path
+from workspace_source import read_workspace
 root=Path(__file__).resolve().parent.parent
-ui=(root/'Source/LibraryWorkspacePreview.cs').read_text(encoding='utf8')
+ui=read_workspace(root)
 service=(root/'Source/WorkspaceIgnoreDecision.cs').read_text(encoding='utf8')
 store=(root/'Source/CatalogIgnored.cs').read_text(encoding='utf8')
 proj=(root/'SmartMetadataMatcher.csproj').read_text(encoding='utf8')
@@ -24,14 +25,14 @@ checks={
  'game existence/name rechecked': 'api.Database.Games[selected.GameId] == null' in ui and 'selected.Title, StringComparison.Ordinal' in ui,
  'explicit YesNo': 'verb + " game", MessageBoxButton.YesNo, MessageBoxImage.Question' in ui,
  'restore is reversible': 'Restore this game' in ui and 'Ignore this game' in ui and 'ToggleFocusedIgnore' in ui,
- 'selection/draft invalidated': all(x in ui for x in ('markedIds.Remove(selected.GameId);','draftStates.Remove(selected.GameId);','freshStrictEvidence.Remove(selected.GameId);','liveFieldResult = null;')),
+ 'selection/draft invalidated': all(x in ui for x in ('markedIds.Remove(selected.GameId);','reviewState.ForgetDraft(selected.GameId);','reviewState.ForgetStrict(selected.GameId);','reviewState.LiveFields = null;')),
  'refresh/preserve focus': 'var revised = items.FirstOrDefault(x => x.GameId == selected.GameId);' in ui and 'table.ScrollIntoView(revised);' in ui,
  'no new provider inside UI': 'new IgdbReadOnly(' not in ui,
  'restored status from shared classifier': 'WorkspaceTaskClassifier.Classify(state)' in ui and 'new CatalogIgnored(dataPath).Load()' in ui,
  'single compilation entry': proj.count('Compile Include="Source/WorkspaceIgnoreDecision.cs"') == 1,
  'test compilation': tproj.count('Compile Include="../Source/WorkspaceIgnoreDecision.cs"')==1 and tproj.count('Compile Include="WorkspaceIgnoreDecisionTests.cs"')==1,
  'unit tests invoked': 'WorkspaceIgnoreDecisionTests.Run();' in tmain and 'MustRefuse(' in test,
- 'classic remains': 'private void OpenClassic()' in ui and 'Open Classic Matcher' in ui,
+ 'ignore and restore stay in the workspace': 'new CatalogWindow' not in ui and 'Restore this game' in ui,
 }
 failed=[x for x,ok in checks.items() if not ok]
 if failed: raise SystemExit('FAIL: '+', '.join(failed))

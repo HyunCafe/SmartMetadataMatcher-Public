@@ -77,6 +77,29 @@ internal static class WorkspaceDraftPolicyTests
         Check(WorkspaceDraftPolicy.Save(input,compare,custom,library).Draft.CustomDescriptionEnabled,
             "valid custom description preserved");
         Check(WorkspaceDraftPolicy.IncludedAvailable(compare,null)==0,"absent draft is never import selection");
+        var review = new WorkspaceReviewState();
+        var token = review.FocusedFields.Start();
+        blocked=false;
+        try { review.FocusedFields.Start(); } catch (InvalidOperationException) { blocked=true; }
+        Check(blocked && review.FocusedFields.IsActive, "duplicating an active review operation is rejected");
+        var scan = new WorkspaceOperation();
+        var unrelated = scan.Start();
+        review.Cancel();
+        Check(token.IsCancellationRequested && !unrelated.IsCancellationRequested, "review cancellation targets its own state");
+        review.FocusedFields.Complete();
+        var next = review.FocusedFields.Start();
+        Check(!next.IsCancellationRequested, "completed review can start with a fresh token");
+        review.FocusedFields.Complete();
+        scan.Complete();
+        review.RememberStrict(new FreshStrictEvidence {Snapshot=input, IgdbId=431,
+            CatalogTitle="Example", CacheTimestamp="scan-version",
+            ProviderFacts=CatalogSmartResolver.DecisionFacts(input,new CatalogGame {Id=431,Name="Example"})});
+        Check(review.IsFresh(input,"431","Example","scan-version") &&
+              !review.IsFresh(changed,"431","Example","scan-version") &&
+              !review.IsFresh(input,"431","Example","different-cache"),
+              "fresh review evidence belongs to the unchanged game and cache version");
+        review.ForgetStrict(input.Id);
+        Check(!review.IsFresh(input,"431","Example","scan-version"), "invalidated evidence cannot authorize readiness");
         Console.WriteLine("PASS: " + count + " in-memory Design C draft validation checks; no Playnite data accessed.");
     }
 }

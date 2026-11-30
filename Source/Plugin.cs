@@ -8,8 +8,8 @@ using Playnite.SDK.Plugins;
 [assembly: AssemblyCompany("HyunCafe")]
 [assembly: AssemblyProduct("Smart Metadata Matcher")]
 [assembly: AssemblyDescription("Review IGDB candidates and enrich missing Playnite metadata with user approval") ]
-[assembly: AssemblyVersion("0.5.70.0")]
-[assembly: AssemblyFileVersion("0.5.70.0")]
+[assembly: AssemblyVersion("0.5.115.0")]
+[assembly: AssemblyFileVersion("0.5.115.0")]
 
 namespace SmartMetadataMatcher
 {
@@ -22,26 +22,9 @@ namespace SmartMetadataMatcher
 
         public override IEnumerable<MainMenuItem> GetMainMenuItems(GetMainMenuItemsArgs args)
         {
-            // Single entry point. The dashboard Tools menu retains access to the
-            // diagnostic exporter and the standalone title-only review window.
             yield return new MainMenuItem
             {
-                Description = "Open Smart Metadata Matcher...",
-                MenuSection = "@Smart Metadata Matcher",
-                Action = a =>
-                {
-                    try { new CatalogWindow(PlayniteApi, GetPluginUserDataPath()).Show(); }
-                    catch (Exception ex)
-                    {
-                        PlayniteApi.Dialogs.ShowErrorMessage("Smart Metadata Matcher could not open: " + ex.Message,
-                            "Smart Metadata Matcher");
-                    }
-                }
-            };
-            // Design C preview is opt-in. The classic menu item remains first.
-            yield return new MainMenuItem
-            {
-                Description = "Open Library Workspace (Design C preview)...",
+                Description = "Open Library Workspace...",
                 MenuSection = "@Smart Metadata Matcher",
                 Action = a =>
                 {
@@ -49,7 +32,7 @@ namespace SmartMetadataMatcher
                     catch (Exception ex)
                     {
                         PlayniteApi.Dialogs.ShowErrorMessage(
-                            "Library Workspace preview could not open: " + ex.Message,
+                            "Library Workspace could not open: " + ex.Message,
                             "Smart Metadata Matcher");
                     }
                 }

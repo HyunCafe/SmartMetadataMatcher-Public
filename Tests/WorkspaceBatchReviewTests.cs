@@ -75,6 +75,16 @@ internal static class WorkspaceBatchReviewTests
         Expect(reserved[0].ProposedTitle=="Golden Sun", "first selected title receives canonical name");
         Expect(reserved[1].ProposedTitle=="Golden Sun (GBA)", "second proposed title is reserved with a safe platform suffix");
         Expect(reserved[0].ProposedTitle!=reserved[1].ProposedTitle, "same-batch duplicate display titles blocked");
+        repeated[0].Marked = false;
+        var survivor = WorkspaceBatchReview.Preview(repeated,duplicateLibrary).Single();
+        Expect(survivor.GameId == repeated[1].GameId && survivor.TargetTitle == "Golden Sun",
+            "reduced review releases the excluded game's proposed title reservation");
+        Expect(survivor.LiveCheck == "Not checked" && !WorkspaceBatchLivePreflight.DetailedPlanReady(
+            new[] { survivor }, new Dictionary<Guid,WorkspaceLiveBatchTarget>(),
+            new Dictionary<Guid,List<WorkspaceVerifiedFieldRow>>()), "rebuilt row requires fresh verification");
+        duplicateLibrary[0] = Tuple.Create(repeated[0].GameId,"Golden Sun",repeated[0].Platform);
+        Expect(WorkspaceBatchReview.Preview(repeated,duplicateLibrary).Single().TargetTitle == "Golden Sun (GBA)",
+            "excluded game's real library title still reserves the name");
         games[0].Ignored=true;
         rejected=false;
         try{WorkspaceBatchReview.Preview(games,library);}catch(InvalidOperationException){rejected=true;}
@@ -185,7 +195,17 @@ internal static class WorkspaceBatchReviewTests
             "valid exact field table remains reviewable without authorizing import");
         // A native review is independently checked when it crosses the Classic
         // window boundary. This is a transfer proof, not import authorization.
+        gateTarget.Exact=new CatalogGame {Id=gateTarget.IgdbId,Name=gateTarget.CatalogTitle,
+            Summary=new string('a',160)+"end",CoverImageId="co123"};
         var reviewContract=WorkspaceReviewContract.Capture(gateRows,gateVerified,detailMap);
+        reviewContract.EnsurePrepared(gateId,gateTarget.Exact);
+        gateTarget.Exact.Summary=new string('a',160)+"different";
+        reviewContract.EnsurePrepared(gateId,gateTarget.Exact); // Description is outside this cover-only plan.
+        gateTarget.Exact.CoverImageId="co999";
+        bool changedProvider=false;
+        try {reviewContract.EnsurePrepared(gateId,gateTarget.Exact);}
+        catch(ImportItemUnavailableException) {changedProvider=true;}
+        Expect(changedProvider,"changed provider image behind the same availability label is rejected");
         Expect(reviewContract.Count==1,"native review contract captures exact selected scope");
         // Native proposals must remain identical when Classic displays final approval.
         var expectedNativePlan=new List<Tuple<Guid,long,string,string,CatalogImportDraft>> {
@@ -227,6 +247,7 @@ internal static class WorkspaceBatchReviewTests
         Expect(true,"unchanged verified game passes write-boundary gate");
         planBlocked=false;
         try {reviewContract.EnsureOneCurrent(Guid.NewGuid(), unchanged, 991L, "Test", "Test", null);}
+        catch(ImportItemUnavailableException){throw new Exception("Unauthorized scope must be fatal");}
         catch(InvalidOperationException){planBlocked=true;}
         Expect(planBlocked,"unreviewed game cannot be written through native contract");
         planBlocked=false;
@@ -254,7 +275,7 @@ internal static class WorkspaceBatchReviewTests
         unchanged.MissingMask=(int)CatalogMissingField.Description;
         planBlocked=false;
         try {reviewContract.EnsureOneCurrent(gateId, unchanged, 991L, "Test", "Test", null);}
-        catch(InvalidOperationException){planBlocked=true;}
+        catch(ImportItemUnavailableException){planBlocked=true;}
         Expect(planBlocked,"changed Playnite metadata gaps blocked at write boundary");
         unchanged.MissingMask=(int)CatalogMissingField.Cover;
         unchanged.LocalReleaseYear=2026;

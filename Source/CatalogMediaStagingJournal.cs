@@ -26,10 +26,17 @@ namespace SmartMetadataMatcher
         private const int MaxMediaIdBytes=4096;
         private readonly object sync=new object();
         private readonly string path;
-        internal CatalogMediaStagingJournal(string privateDataDirectory)
+        // Private validated prefix, retained only for a batch-owned reader.
+        // Never infer freshness from timestamps or file length.
+        private readonly bool reusePrefix;
+        private string[] memoLines;
+        private List<CatalogMediaStage> memoStages;
+        private Dictionary<Guid,CatalogMediaStage> memoById;
+        internal CatalogMediaStagingJournal(string privateDataDirectory,bool reusePrefix=false)
         {
             if(String.IsNullOrWhiteSpace(privateDataDirectory))
                 throw new ArgumentException("Private plugin directory is required.");
+            this.reusePrefix=reusePrefix;
             path=Path.Combine(privateDataDirectory,"media-staging-v1.log");
         }
         private static bool ValidSlot(string slot)
@@ -39,12 +46,40 @@ namespace SmartMetadataMatcher
         private List<CatalogMediaStage> LoadUnsafe()
         {
             var result=new List<CatalogMediaStage>();
-            if(!File.Exists(path))return result;
-            if(new FileInfo(path).Length>MaxJournalBytes)
-                throw new InvalidDataException("Media staging ledger exceeds its size limit; no new imports allowed.");
-            var byId=new Dictionary<Guid,CatalogMediaStage>();
-            foreach(var raw in File.ReadAllLines(path,Encoding.UTF8))
+            // Invalidate before I/O or parsing. A failed read or malformed suffix
+            // must never leave a reusable (possibly partly mutated) snapshot.
+            var previousLines=memoLines;
+            var previousStages=memoStages;
+            var previousById=memoById;
+            memoLines=null;memoStages=null;memoById=null;
+            string[] lines;
+            try
             {
+                if((File.GetAttributes(path)&FileAttributes.Directory)!=0)
+                    throw new InvalidDataException("Media staging ledger path is a directory.");
+                if(new FileInfo(path).Length>MaxJournalBytes)
+                    throw new InvalidDataException("Media staging ledger exceeds its size limit; no new imports allowed.");
+                lines=File.ReadAllLines(path,Encoding.UTF8);
+            }
+            catch (FileNotFoundException) { return result; }
+            catch (DirectoryNotFoundException) { return result; }
+            var byId=new Dictionary<Guid,CatalogMediaStage>();
+            int start=0;
+            if(previousLines!=null && previousLines.Length<=lines.Length)
+            {
+                bool same=true;
+                for(int i=0;i<previousLines.Length;i++)
+                    if(!String.Equals(lines[i],previousLines[i],StringComparison.Ordinal)) {same=false;break;}
+                if(same)
+                {
+                    result=previousStages;byId=previousById;start=previousLines.Length;
+                }
+            }
+            // Existing parser and event ordering checks apply to every new or
+            // changed line. A rewritten/truncated prefix triggers full replay.
+            for(int index=start;index<lines.Length;index++)
+            {
+                var raw=lines[index];
                 if(String.IsNullOrWhiteSpace(raw))continue;
                 var fields=raw.Split('|');
                 Guid op,game;
@@ -79,7 +114,19 @@ namespace SmartMetadataMatcher
                 }
                 else throw new InvalidDataException("Unknown media staging operation; imports blocked.");
             }
+            // Bound retention independently of the existing on-disk size check.
+            if(reusePrefix && lines.Length<=65536 && lines.Sum(x=>(long)x.Length)<=8*1024*1024)
+            {
+                memoLines=lines;memoStages=result;memoById=byId;
+            }
             return result;
+        }
+        private static CatalogMediaStage CopyStage(CatalogMediaStage source)
+        {
+            var copy=new CatalogMediaStage{OperationId=source.OperationId,GameId=source.GameId,
+                Closed=source.Closed,Outcome=source.Outcome};
+            foreach(var item in source.Media) copy.Media.Add(item.Key,item.Value);
+            return copy;
         }
         private void AppendUnsafe(string entry)
         {
@@ -93,7 +140,13 @@ namespace SmartMetadataMatcher
         }
         internal List<CatalogMediaStage> AllStages()
         {
-            lock(sync) { return LoadUnsafe(); }
+            lock(sync)
+            {
+                var stages=LoadUnsafe();
+                // The private snapshot may be extended by a later load. Callers
+                // must never observe or mutate its objects or media dictionaries.
+                return memoStages==null?stages:stages.Select(CopyStage).ToList();
+            }
         }
         internal List<CatalogMediaStage> Unresolved()
         {

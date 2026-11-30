@@ -39,6 +39,22 @@ namespace SmartMetadataMatcher
         public DateTime UndoneUtc;
         public bool Committed;
         public bool Undone;
+
+        // Parsed prepare records are private templates. Replay callers must own
+        // their field lists and runtime marker state, including on a cache hit.
+        internal EnrichmentEntry CopyForReplay()
+        {
+            var copy=(EnrichmentEntry)MemberwiseClone();
+            copy.BeforeGenres=BeforeGenres==null?null:new List<Guid>(BeforeGenres);
+            copy.AfterGenres=AfterGenres==null?null:new List<Guid>(AfterGenres);
+            copy.BeforeDevelopers=BeforeDevelopers==null?null:new List<Guid>(BeforeDevelopers);
+            copy.AfterDevelopers=AfterDevelopers==null?null:new List<Guid>(AfterDevelopers);
+            copy.BeforePublishers=BeforePublishers==null?null:new List<Guid>(BeforePublishers);
+            copy.AfterPublishers=AfterPublishers==null?null:new List<Guid>(AfterPublishers);
+            copy.BeforeSeries=BeforeSeries==null?null:new List<Guid>(BeforeSeries);
+            copy.AfterSeries=AfterSeries==null?null:new List<Guid>(AfterSeries);
+            return copy;
+        }
     }
 
     // P = write-ahead intent, C = confirmed DB write, U = undo completed.
@@ -48,11 +64,17 @@ namespace SmartMetadataMatcher
         private readonly string path;
         private readonly object sync = new object();
         internal readonly CatalogMediaStagingJournal MediaStaging;
-        internal EnrichmentJournal(string dataDir)
+        // Opt-in per-operation memo of exact prepare payloads, NOT journal state.
+        // Bounded retention; callers outside a batch keep the original behavior.
+        private const int MaxMemoEntries=8192, MaxMemoChars=16*1024*1024;
+        private readonly bool reusePrepares;
+        private List<KeyValuePair<string,EnrichmentEntry>> preparedMemo;
+        internal EnrichmentJournal(string dataDir,bool reusePrepares=false)
         {
             if (String.IsNullOrWhiteSpace(dataDir)) throw new ArgumentException("Missing private plugin data directory");
+            this.reusePrepares=reusePrepares;
             path=Path.Combine(dataDir,"enrichment-journal-v2.log");
-            MediaStaging=new CatalogMediaStagingJournal(dataDir);
+            MediaStaging=new CatalogMediaStagingJournal(dataDir,reusePrepares);
         }
         private static string Serialize(EnrichmentEntry entry)
         {
@@ -106,24 +128,51 @@ namespace SmartMetadataMatcher
             lock(sync)
             {
                 var entries=new List<EnrichmentEntry>();
-                // Transient, replay-local index only. Never cache journal state across reads:
-                // external edits, crashes and restarts must still be validated from disk.
+                // Always reread disk and replay every marker. Only decoding an
+                // identical prepare payload may be reused. No timestamp/size shortcut.
                 var byId=new Dictionary<Guid,EnrichmentEntry>();
-                if (!File.Exists(path)) return entries;
-                foreach(var line in File.ReadAllLines(path,Encoding.UTF8))
+                var previous=preparedMemo;
+                preparedMemo=null; // no reuse after missing or failed replay
+                // Journals normally append. Retain only a bounded prepare prefix;
+                // exact line equality, never the position alone, permits reuse.
+                var next=reusePrepares?new List<KeyValuePair<string,EnrichmentEntry>>():null;
+                int memoChars=0,prepareIndex=0;
+                string[] lines;
+                try { lines=File.ReadAllLines(path,Encoding.UTF8); }
+                catch (FileNotFoundException) { return entries; }
+                catch (DirectoryNotFoundException) { return entries; }
+                foreach(var line in lines)
                 {
                     if(String.IsNullOrWhiteSpace(line)) continue;
-                    var parts=line.Split('|'); Guid id;
-                    if(parts.Length==2 && parts[0]=="P")
+                    EnrichmentEntry template=null;
+                    if(previous!=null && prepareIndex<previous.Count &&
+                       line.StartsWith("P|",StringComparison.Ordinal) &&
+                       String.Equals(line,previous[prepareIndex].Key,StringComparison.Ordinal))
+                        template=previous[prepareIndex].Value;
+                    // On an exact prepare hit the original split and decoding
+                    // are unnecessary. All other lines use the unchanged parser.
+                    var parts=template==null?line.Split('|'):null; Guid id;
+                    if(template!=null || (parts.Length==2 && parts[0]=="P"))
                     {
                         EnrichmentEntry e;
-                        try { e=Deserialize(parts[1]); }
-                        catch(Exception ex) { throw new InvalidDataException("Invalid enrichment journal entry",ex); }
+                        if(template!=null) e=template.CopyForReplay();
+                        else
+                        {
+                            try { e=Deserialize(parts[1]); }
+                            catch(Exception ex) { throw new InvalidDataException("Invalid enrichment journal entry",ex); }
+                        }
                         if(e==null || e.OperationId==Guid.Empty || e.GameId==Guid.Empty || e.IgdbId<=0 ||
                            byId.ContainsKey(e.OperationId))
                             throw new InvalidDataException("Invalid/duplicate enrichment operation");
                         entries.Add(e);
                         byId.Add(e.OperationId,e);
+                        if(next!=null && next.Count==prepareIndex && next.Count<MaxMemoEntries &&
+                           line.Length<=MaxMemoChars-memoChars)
+                        {
+                            next.Add(new KeyValuePair<string,EnrichmentEntry>(line,template??e.CopyForReplay()));
+                            memoChars+=line.Length;
+                        }
+                        prepareIndex++;
                     }
                     else if((parts.Length==2 || parts.Length==3) &&
                             Guid.TryParseExact(parts[1],"N",out id) &&
@@ -151,10 +200,17 @@ namespace SmartMetadataMatcher
                     else throw new InvalidDataException("Unrecognized/truncated enrichment journal; refusing writes");
                 }
                 entries.Reverse();
+                preparedMemo=next; // publish only after complete successful replay
                 return entries;
             }
         }
         internal EnrichmentEntry LatestOpen() { return OpenEntries().FirstOrDefault(); }
+        internal Dictionary<Guid,string> ImportedReleaseValues()
+        {
+            return OpenEntries().Where(e=>e.Committed && e.ChangedRelease)
+                .GroupBy(e=>e.GameId).ToDictionary(g=>g.Key,g=>g.First().AfterRelease);
+        }
+
         internal List<EnrichmentEntry> Committed() { return OpenEntries().Where(x=>x.Committed).ToList(); }
     }
 }

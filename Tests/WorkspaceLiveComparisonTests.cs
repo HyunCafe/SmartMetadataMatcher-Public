@@ -54,6 +54,18 @@ internal static class WorkspaceLiveComparisonTests
         Check(WorkspaceLiveComparison.Build(port,release,123,"Sample Game")
             .Fields.Any(x=>x.Field=="Release date" && x.MayAdd && x.PossibleAction.Contains("2003")),
             "only matching platform-specific release year shown");
+        var all=Catalog(); all.ReleaseDates=new List<CatalogRelease>{
+            new CatalogRelease {PlatformId=CatalogCore.PlatformId(current.Platform),Year=2002}};
+        var allPlan=new WorkspaceFieldPlan(all,CatalogCore.PlatformId(current.Platform),511);
+        Check(allPlan.AvailableMask==511 && allPlan.ReleaseYear==2002,"all nine eligible fields");
+        Check(new WorkspaceFieldPlan(all,CatalogCore.PlatformId(current.Platform),0).AvailableMask==0,"present fields excluded from provider plan");
+        Check(new WorkspaceFieldPlan(all,CatalogCore.PlatformId(current.Platform),2).AvailableMask==2 &&
+            new WorkspaceFieldPlan(all,CatalogCore.PlatformId(current.Platform),8).AvailableMask==8,"distinct cover and icon masks");
+        all.SeriesNames=new List<string>{" ",null}; all.CoverImageId="invalid/id";
+        var absent=WorkspaceLiveComparison.Build(Input(2|8|256),all,123,"Sample Game");
+        Check(absent.PossibleAdditions==0 && absent.UnavailableFields.Contains("Series:") &&
+            absent.UnavailableFields.Contains("Icon:") && absent.UnavailableFields.Contains("Cover:"),"unavailable fields explained independently");
+        Check(new WorkspaceFieldPlan(all,CatalogCore.PlatformId(current.Platform),511).AvailableMask==(511 & ~(2|8|256)),"invalid provider values excluded from writer plan");
         bool rejected=false;
         try {WorkspaceLiveComparison.Build(current,game,456,"Sample Game");}
         catch(InvalidOperationException) {rejected=true;}

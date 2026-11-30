@@ -15,11 +15,16 @@ namespace SmartMetadataMatcher
             internal readonly long IgdbId;
             internal readonly int MissingMask, LocalReleaseYear;
             internal readonly CatalogImportDraft Draft;
+            internal readonly string ExactValues, CacheTimestamp;
+            internal readonly FreshStrictEvidence Proof;
             internal readonly string VerifiedFieldPreview;
 
             internal Snapshot(WorkspaceBatchReviewRow row, WorkspaceLiveBatchTarget target,
                 List<WorkspaceVerifiedFieldRow> verifiedFields)
             {
+                CacheTimestamp = target.CacheTimestamp;
+                Proof = target.Proof;
+                ExactValues = target.Exact == null ? null : FieldValues(target.Exact,target.Platform,target.MissingMask,target.Draft);
                 GameId = target.GameId;
                 GameName = target.GameName;
                 Platform = target.Platform;
@@ -80,6 +85,99 @@ namespace SmartMetadataMatcher
             return new WorkspaceReviewContract(snapshots);
         }
 
+        // Encode the complete values consumed by the writer, including full
+        // description and media IDs that are abbreviated in the review grid.
+        private static string FieldValues(CatalogGame exact,string platform,int missing,CatalogImportDraft draft)
+        {
+            using (var bytes = new System.IO.MemoryStream())
+            using (var writer = new System.IO.BinaryWriter(bytes))
+            {
+                var platforms=CatalogCore.MapPlatforms((platform ?? "").Split(','));
+                int selected=CatalogImportDraft.ProviderFields(missing,draft);
+                var fieldPlan=new WorkspaceFieldPlan(exact,platforms,selected);
+                writer.Write(fieldPlan.AvailableMask);
+                writer.Write(fieldPlan.IncompleteMask);
+                if ((selected&1)!=0)
+                    writer.Write(exact.Summary ?? "");
+                if ((selected&((int)CatalogMissingField.Cover|(int)CatalogMissingField.Icon))!=0)
+                    writer.Write(exact.CoverImageId ?? "");
+                if ((selected&4)!=0) writer.Write(exact.ScreenshotImageId ?? "");
+                if ((selected&32)!=0) WriteNames(writer,exact.Genres);
+                if ((selected&64)!=0) WriteNames(writer,exact.Developers);
+                if ((selected&128)!=0) WriteNames(writer,exact.Publishers);
+                if ((selected&256)!=0) WriteNames(writer,exact.SeriesNames);
+                if ((selected&16)!=0)
+                {
+                    writer.Write(fieldPlan.ReleaseYear);
+                    foreach (var release in (exact.ReleaseDates ?? new List<CatalogRelease>())
+                        .Where(x=>x!=null && platforms.Contains(x.PlatformId)).OrderBy(x=>x.PlatformId).ThenBy(x=>x.Year))
+                    {
+                        writer.Write(release.PlatformId);
+                        writer.Write(release.Year);
+                    }
+                }
+                writer.Flush();
+                return Convert.ToBase64String(bytes.ToArray());
+            }
+        }
+
+        private static void WriteNames(System.IO.BinaryWriter writer,List<string> names)
+        {
+            writer.Write(names==null?0:names.Count);
+            if (names!=null) foreach (var name in names) writer.Write(name ?? "");
+        }
+
+        internal void EnsurePrepared(Guid id,CatalogGame exact)
+        {
+            var expected = entries.Single(x=>x.GameId==id);
+            if (expected.ExactValues == null || (exact != null && exact.Id != expected.IgdbId))
+                throw new InvalidOperationException("Exact provider authorization is missing or the returned ID differs.");
+            if (exact == null || exact.Name != expected.CatalogTitle ||
+                expected.ExactValues != FieldValues(exact,expected.Platform,expected.MissingMask,expected.Draft))
+                throw new ImportItemUnavailableException("Exact provider values changed. Prepare a new field plan.");
+        }
+
+        internal bool HasCurrentProof(CatalogInput current)
+        {
+            var expected = entries.Single(x=>x.GameId==current.Id);
+            return expected.Proof != null && expected.Proof.Matches(current,
+                expected.IgdbId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                expected.CatalogTitle,expected.CacheTimestamp);
+        }
+
+        internal bool MatchesProviderFacts(CatalogInput current,CatalogGame exact)
+        {
+            var expected=entries.Single(x=>x.GameId==current.Id);
+            return expected.Proof!=null && !String.IsNullOrEmpty(expected.Proof.ProviderFacts) &&
+                expected.Proof.ProviderFacts==CatalogSmartResolver.DecisionFacts(current,exact);
+        }
+
+        internal void EnsureSaved(CatalogScanCache cache,CatalogInput current)
+        {
+            var expected = entries.Single(x=>x.GameId==current.Id);
+            CatalogScanRecord record;
+            if (!cache.TryGet(current,DateTime.UtcNow,out record) || record.IdentityConflict!=null ||
+                record.ScannedUtc != expected.CacheTimestamp || record.Candidate != expected.CatalogTitle ||
+                (expected.Proof!=null && record.ProviderFacts!=expected.Proof.ProviderFacts) ||
+                record.CatalogId != expected.IgdbId.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                throw new InvalidOperationException("Saved identity changed during this operation.");
+        }
+
+        internal static WorkspaceReviewContract MissingFields(CatalogInput input,CatalogGame exact,
+            CatalogScanRecord saved,FreshStrictEvidence proof)
+        {
+            if (!WorkspaceIdentityRules.MatchesExact(input,exact.Id,saved.Candidate,exact) ||
+                saved.CatalogId != exact.Id.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                throw new InvalidOperationException("The exact identity changed during preparation.");
+            var target = WorkspaceBatchLivePreflight.Capture(input,exact.Id,exact.Name,null);
+            target.CacheTimestamp=saved.ScannedUtc;
+            target.Proof=proof;
+            target.Exact=exact;
+            var row=new WorkspaceBatchReviewRow {TargetTitle=input.Name};
+            return new WorkspaceReviewContract(new List<Snapshot> {
+                new Snapshot(row,target,new List<WorkspaceVerifiedFieldRow>())});
+        }
+
         // Read-only, frozen text from the last exact provider inspection.
         // The actual writer will still retrieve and revalidate live data.
         internal string DescribeVerifiedFields(Guid gameId)
@@ -125,19 +223,18 @@ namespace SmartMetadataMatcher
             string catalogTitle, string plannedTitle, CatalogImportDraft draft)
         {
             var expected = entries.SingleOrDefault(x => x.GameId == gameId);
-            if (expected == null || current == null || current.Id != gameId ||
+            if (expected == null || (current != null && current.Id != gameId) || igdbId != expected.IgdbId ||
+                !String.Equals(catalogTitle, expected.CatalogTitle, StringComparison.Ordinal) ||
+                !String.Equals(plannedTitle, expected.PlannedTitle, StringComparison.Ordinal) ||
+                !WorkspaceBatchLivePreflight.SameDraft(expected.Draft, draft))
+                throw new InvalidOperationException("The import differs from its authorized plan.");
+            if (current == null ||
                 !String.Equals(current.Name, expected.GameName, StringComparison.Ordinal) ||
                 !String.Equals(current.Platform, expected.Platform, StringComparison.Ordinal) ||
                 current.MissingMask != expected.MissingMask ||
                 current.MissingCount != CatalogEnrichmentNeeds.Count(expected.MissingMask) ||
-                current.LocalReleaseYear != expected.LocalReleaseYear ||
-                igdbId != expected.IgdbId ||
-                !String.Equals(catalogTitle, expected.CatalogTitle, StringComparison.Ordinal) ||
-                !String.Equals(plannedTitle, expected.PlannedTitle, StringComparison.Ordinal) ||
-                !WorkspaceBatchLivePreflight.SameDraft(expected.Draft, draft))
-                throw new InvalidOperationException(
-                    "The game, verified identity, proposed title, or draft changed before writing. " +
-                    "Import stopped before modifying this game; return to Design C and review again.");
+                current.LocalReleaseYear != expected.LocalReleaseYear)
+                throw new ImportItemUnavailableException("Local game changed before writing; review again.");
         }
 
         // Called on the Playnite UI thread when Classic receives the review.

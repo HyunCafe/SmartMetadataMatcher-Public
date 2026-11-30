@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """v0.5.55: Design C selected recent undo must share the existing journal/writer."""
 from pathlib import Path
+from workspace_source import read_workspace
 root=Path(__file__).resolve().parent.parent
-ui=(root/'Source/LibraryWorkspacePreview.cs').read_text(encoding='utf-8-sig')
+ui=read_workspace(root)
 service=(root/'Source/WorkspaceHistoryUndo.cs').read_text(encoding='utf-8-sig')
 policy=(root/'Source/EnrichmentPlan.cs').read_text(encoding='utf-8-sig')
 writer=(root/'Source/CatalogEnrichmentWriter.cs').read_text(encoding='utf-8-sig')
@@ -40,7 +41,9 @@ checks={
  'partial state UI refresh':'historyDialog.Close();' in ui and 'SafeReload();' in ui,
  'old history source test migrated':'history retains latest and adds strict selected prefix' in test,
  'no new journal, no file delete':'class EnrichmentJournal' not in service and 'File.Delete(' not in service,
- 'legacy fallback retained':'legacy v0.4.0 operations use Classic Matcher' in ui,
+ 'selected undo excludes legacy records, latest retains them':
+     'latest == null || latest.LegacyMetadata || latest.OperationId != expected.OperationId' in service and
+     'HistoryViewFilter.Applied' in ui and 'Legacy metadata is available through Undo latest' in ui,
 }
 for k,v in checks.items():
  if not v:raise AssertionError('FAIL: '+k)

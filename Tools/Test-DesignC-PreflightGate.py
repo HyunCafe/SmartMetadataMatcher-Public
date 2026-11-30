@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """v0.5.40 read-only verified handoff regression; no Playnite SDK writes."""
 from pathlib import Path
+from workspace_source import read_workspace
 import re
 r=Path(__file__).resolve().parent.parent
-ui=(r/'Source/LibraryWorkspacePreview.cs').read_text('utf-8-sig')
+ui=read_workspace(r)
 plan=(r/'Source/WorkspaceBatchReview.cs').read_text('utf-8-sig')
 tests=(r/'Tests/WorkspaceBatchReviewTests.cs').read_text('utf-8-sig')
 prior=(r/'Tools/Test-DesignC-LiveBatchPreflight.py').read_text('utf-8-sig')
@@ -16,20 +17,20 @@ def require(ok,label):
  if not ok: raise AssertionError('v0.5.40 gate: '+label)
 for anchor in (
  'var verifiedTargets = new Dictionary<Guid, WorkspaceLiveBatchTarget>();',
- 'continueButton.IsEnabled = false;',
- 'WorkspaceBatchLivePreflight.DetailedPlanReady(plan, verifiedTargets,',
+ 'nativeApplyButton.IsEnabled = false;',
+ 'bool planReady = WorkspaceBatchLivePreflight.DetailedPlanReady(',
  'CheckMarkedLiveFields(chosen, plan, grid, dialog, liveStatus,',
- 'continueButton, liveCheckButton, detailsButton,',
+ 'liveCheckButton, detailsButton,',
  'Dictionary<Guid,WorkspaceLiveBatchTarget> verifiedTargets,',
  'verifiedTargets.Clear();',
  'verifiedTargets[entry.Item1.GameId] = entry.Item2;',
  'verifiedTargets.Remove(entry.Item1.GameId);',
- 'WorkspaceBatchLivePreflight.EnsureCurrent(checkedGame,current,',
- 'WorkspaceBatchLivePreflight.SameDraft(checkedGame.Draft,',
- 'ConfirmUnchangedLookup(current,item.CachedCatalogId,item.CachedCatalogName);',
- 'continueButton.IsEnabled = WorkspaceBatchLivePreflight.DetailedPlanReady(',
- 'classic.StageTransferredDrafts(transferDrafts);',
- 'classic.StageVerifiedNativeReview(verifiedReview);',
+ 'WorkspaceBatchLivePreflight.EnsureCurrent(target,current,',
+ 'WorkspaceBatchLivePreflight.SameDraft(target.Draft,',
+ 'ConfirmUnchangedLookup(input,item.CachedCatalogId,item.CachedCatalogName,initialCache,item.CachedScannedUtc);',
+ 'bool planReady = WorkspaceBatchLivePreflight.DetailedPlanReady(',
+ 'WorkspaceReviewContract.Capture(plan,verifiedTargets,verifiedDetails)',
+ 'nativeApplyButton.IsEnabled = planReady && plan.Count==1',
 ): require(anchor in ui,'native gated transfer: '+anchor)
 for anchor in (
  'internal static bool ReadyForHandoff(',
@@ -56,9 +57,9 @@ for bad in ('Database.Games.Update(', 'CatalogEnrichmentWriter.ApplyOne(',
     'journal.Prepare(', 'journal.Commit(', 'journal.MarkUndone(',
     'journal.MediaStaging.Begin(', 'journal.MediaStaging.HandOff('):
  require(bad not in ui and bad not in plan,'no second writer or journal mutation: '+bad)
-require('continueButton.IsEnabled = true;' not in ui,
+require('nativeApplyButton.IsEnabled = true;' not in ui,
     'incomplete check cannot reenable handoff')
-require('continueButton.IsEnabled = true;' not in prior,
+require('nativeApplyButton.IsEnabled = true;' not in prior,
     'inherited test updated for gated handoff')
 versions=re.findall(r'(?m)^Version:\s*(\d+\.\d+\.\d+)\s*$',manifest)
 require(len(versions)==1 and tuple(map(int,versions[0].split('.'))) >= (0,5,40),

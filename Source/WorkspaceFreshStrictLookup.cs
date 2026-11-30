@@ -5,16 +5,16 @@ using System.Threading;
 
 namespace SmartMetadataMatcher
 {
-    // Provider-side read-only discovery. UI owns confirmation, cancellation and
-    // session-only proof publication; this service owns all network requests.
+    // Read-only provider discovery for saved suggestions. The cache binds each
+    // completed proof after the caller checks the current Playnite inputs.
     // Not a writer, not a persisted identity, and never import authorization.
     internal static class WorkspaceFreshStrictLookup
     {
         internal static void Check(
             IList<Tuple<CatalogInput,long,string,string>> requests,
             string clientId,string clientSecret,CancellationToken token,
-            Action<Tuple<CatalogInput,long,string,string>> accepted,
-            Action<int> progress)
+            Action<FreshStrictEvidence> accepted,
+            Action<int> progress, IDictionary<Guid,string> releaseOrigins)
         {
             if(requests==null || accepted==null || progress==null)
                 throw new ArgumentNullException("Fresh strict verification inputs");
@@ -32,17 +32,19 @@ namespace SmartMetadataMatcher
                        String.IsNullOrWhiteSpace(request.Item4))
                         throw new InvalidOperationException("Invalid fresh strict lookup snapshot.");
                     var input=request.Item1;
+                    input.CheckReleaseOrigin(releaseOrigins);
                     var variants=CatalogCore.QueryVariants(input.Name,input.Platform);
                     var matches=client.SearchVariants(variants.Select(x=>x.Text),token);
-                    var resolved=CatalogWindow.ResolveWithExactFallback(input,matches,client,token);
+                    var resolved=CatalogSmartResolver.ResolveWithExactFallback(input,matches,client,token);
                     if(CatalogCore.CanAutoPlan(resolved) && resolved.Game!=null &&
                        resolved.Game.Id==request.Item2 &&
                        String.Equals(resolved.Game.Name,request.Item3,StringComparison.Ordinal))
-                        accepted(request);
+                        accepted(new FreshStrictEvidence {
+                            Snapshot=input,IgdbId=request.Item2,CatalogTitle=request.Item3,
+                            CacheTimestamp=request.Item4,ProviderFacts=CatalogSmartResolver.DecisionFacts(input,resolved.Game)
+                        });
                     done++;
                     progress(done);
-                    if(done<requests.Count && token.WaitHandle.WaitOne(350))
-                        token.ThrowIfCancellationRequested();
                 }
             }
         }

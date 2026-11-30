@@ -13,8 +13,7 @@ namespace SmartMetadataMatcher
         internal const int MaxIds = 12;
         private static bool OnPlatform(CatalogInput input, CatalogGame game)
         {
-            long id = CatalogCore.PlatformId(input == null ? null : input.Platform);
-            return id > 0 && game != null && game.PlatformIds != null && game.PlatformIds.Contains(id);
+            return game!=null && CatalogCore.CoversPlatforms(game.PlatformIds,CatalogCore.TargetPlatforms(input));
         }
         internal static List<long> SelectIds(CatalogInput input, IEnumerable<CatalogGame> candidates,
             long selectedId)
@@ -30,17 +29,17 @@ namespace SmartMetadataMatcher
                 .ThenBy(x => x.Id).Take(MaxIds).Select(x => x.Id).ToList();
         }
         internal static string Describe(CatalogInput input, IEnumerable<CatalogGame> raw,
-            IList<long> requestedIds, IEnumerable<CatalogGame> inspected)
+            IList<long> requestedIds, IEnumerable<CatalogGame> inspected, bool fromDiscovery = false)
         {
             var original=(raw ?? Enumerable.Empty<CatalogGame>()).Where(x => x!=null && x.Id>0)
                 .GroupBy(x=>x.Id).Select(x=>x.First()).ToList();
             var found=(inspected ?? Enumerable.Empty<CatalogGame>()).Where(x=>x!=null && x.Id>0)
                 .GroupBy(x=>x.Id).Select(x=>x.First()).ToList();
             var requested=(requestedIds ?? new List<long>()).Distinct().ToList();
-            long platform=CatalogCore.PlatformId(input==null?null:input.Platform);
+            var platforms=CatalogCore.TargetPlatforms(input);
             int onPlatform=found.Count(g=>OnPlatform(input,g));
             bool incomplete=requested.Count<original.Count ||
-                found.Count!=requested.Count || platform<=0;
+                found.Count!=requested.Count || platforms.Length==0;
             var samples=new List<string>();
             foreach(var game in found.Where(g=>OnPlatform(input,g)).Take(3))
             {
@@ -51,15 +50,17 @@ namespace SmartMetadataMatcher
                 if(game.ParentGameId.HasValue && game.ParentGameId.Value>0)
                     details.Add("parent #"+game.ParentGameId.Value.ToString(CultureInfo.InvariantCulture));
                 var years=(game.ReleaseDates??new List<CatalogRelease>())
-                    .Where(d=>d.PlatformId==platform && d.Year>=1970)
+                    .Where(d=>platforms.Contains(d.PlatformId) && d.Year>=1970)
                     .Select(d=>d.Year).Distinct().OrderBy(y=>y).Take(2).ToList();
                 if(years.Count>0)details.Add("platform year "+String.Join("/",years));
                 samples.Add("#"+game.Id+" "+((game.Name??"").Length>45?(game.Name??"").Substring(0,45):game.Name)+" ["+(details.Count==0?"type/release unknown":String.Join(", ",details))+"]");
             }
             // Never claim exhaustive coverage: IGDB's initial search is capped,
             // even if every ID from that response was inspected successfully.
-            return "IGDB read-only evidence: "+found.Count+"/"+requested.Count+
-                " requested IDs (sample "+String.Join(",",requested)+"), "+onPlatform+" same-platform"+
+            return (fromDiscovery ? "IGDB discovery evidence reused: " : "IGDB read-only evidence: ")+
+                found.Count+"/"+requested.Count+
+                (fromDiscovery ? " sampled IDs (sample " : " requested IDs (sample ")+
+                String.Join(",",requested)+"), "+onPlatform+" same-platform"+
                 (incomplete?" (partial/unknown coverage)":" (search coverage unverified)")+
                 (samples.Count==0?"":"; "+String.Join("; ",samples))+
                 "; not an automatic identity approval";

@@ -16,7 +16,7 @@ namespace SmartMetadataMatcher
         internal long IgdbId;
         internal string CatalogTitle, ApprovedTitle;
         internal CatalogImportDraft Draft;
-        // True ONLY for an ephemeral, fresh, independently strict-resolved match.
+        // Fresh independently resolved evidence may come from this scan or its bound cache record.
         // Recomputed at final approval; never inferred from cached Strong status.
         internal bool FreshStrict;
         internal WorkspaceNativeApprovedSnapshot Snapshot;
@@ -28,16 +28,20 @@ namespace SmartMetadataMatcher
         internal bool Canceled;
         internal string Failure;
         internal readonly List<Guid> ProcessedGameIds = new List<Guid>();
+        internal readonly List<Guid> AppliedGameIds = new List<Guid>();
+        internal readonly Dictionary<Guid,string> Unfinished = new Dictionary<Guid,string>();
+        internal readonly List<string> ItemFailures = new List<string>();
+        internal readonly List<string> ArtworkWarnings = new List<string>();
 
         internal static WorkspaceNativeBatchResult Fatal(int total, string reason)
         {
             return new WorkspaceNativeBatchResult {
-                Total=total, Failed=1, Failure=reason ?? "Batch setup failed."
+                Total=total, Failure=reason ?? "Batch setup failed."
             };
         }
     }
 
-    // Sequential, fail-fast orchestration. Only WorkspaceNativeSingleImport
+    // Sequential, fail-closed orchestration. Only WorkspaceNativeSingleImport
     // invokes the existing shared coordinator/writer and durable journals.
     // A batch is NOT a transaction. Committed entries retain independent undo.
     internal static class WorkspaceNativeConfirmedBatch
@@ -47,10 +51,10 @@ namespace SmartMetadataMatcher
             Func<Game,CatalogInput> liveSnapshot, Dispatcher dispatcher,
             IList<WorkspaceNativeBatchEntry> entries, string clientId,
             string clientSecret, CancellationToken cancellation,
-            Action<int,int,int,string> onProgress)
+            Action<int,int,int,string> onProgress, IgdbReadOnly sharedClient=null)
         {
             if (api==null || reviewed==null || liveSnapshot==null || dispatcher==null ||
-                entries==null || entries.Count<2 ||
+                entries==null || entries.Count==0 ||
                 entries.Count>WorkspaceReviewHandoff.MaximumSelectedGames ||
                 reviewed.Count!=entries.Count ||
                 String.IsNullOrWhiteSpace(clientId) ||
@@ -67,55 +71,92 @@ namespace SmartMetadataMatcher
             reviewed.EnsureSamePlan(entries.Select(x=>Tuple.Create(x.GameId,x.IgdbId,
                 x.CatalogTitle,x.ApprovedTitle,x.Draft)));
             var result=new WorkspaceNativeBatchResult {Total=entries.Count};
-            foreach (var entry in entries)
+            var persistence=new WorkspaceNativeSingleImport.BatchPersistence(dataPath);
+            using (var owned=sharedClient==null ? new IgdbReadOnly(clientId,clientSecret) : null)
             {
-                if (cancellation.IsCancellationRequested)
+                var client=sharedClient ?? owned;
+                var ids=entries.Select(x=>x.IgdbId).Distinct().ToList();
+                var exact=new Dictionary<long,CatalogGame>();
+                for (int start=0;start<ids.Count;start+=IgdbReadOnly.ExactPageSize)
                 {
-                    result.Canceled=true;
-                    break;
-                }
-                try
-                {
-                    // Rechecks user-confirmed identity on disk, live Playnite
-                    // snapshot, exact IGDB ID/title/platform, and recovery ledger
-                    // before calling the one established journaled writer.
-                    var outcome=entry.FreshStrict ?
-                        WorkspaceNativeSingleImport.ExecuteStrict(api,dataPath,
-                            reviewed,liveSnapshot,entry.Snapshot,dispatcher,
-                            entry.GameId,entry.IgdbId,entry.CatalogTitle,
-                            entry.ApprovedTitle,entry.Draft,clientId,clientSecret,
-                            cancellation) :
-                        WorkspaceNativeSingleImport.Execute(api,dataPath,
-                            reviewed,liveSnapshot,entry.Snapshot,dispatcher,
-                            entry.GameId,entry.IgdbId,entry.CatalogTitle,
-                            entry.ApprovedTitle,entry.Draft,clientId,clientSecret,
-                            cancellation);
-                    if (outcome==null)
-                        throw new InvalidOperationException("Native importer returned no result.");
-                    if (outcome.NoChanges) result.Skipped++;
-                    else result.Applied++;
-                    result.ProcessedGameIds.Add(entry.GameId);
-                    if (onProgress!=null)
+                    if (cancellation.IsCancellationRequested) {result.Canceled=true;return result;}
+                    var page=ids.GetRange(start,Math.Min(IgdbReadOnly.ExactPageSize,ids.Count-start));
+                    try
                     {
-                        try {onProgress(result.ProcessedGameIds.Count,result.Total,
-                            result.Applied,entry.Snapshot.Name);}
-                        catch (Exception) { /* UI progress cannot rewrite a committed outcome. */ }
+                        foreach(var pair in client.FetchExactPage(page,cancellation)) exact.Add(pair.Key,pair.Value);
+                    }
+                    catch(OperationCanceledException)
+                    {
+                        if (!cancellation.IsCancellationRequested) throw;
+                        result.Canceled=true;return result;
                     }
                 }
-                catch (OperationCanceledException)
+                foreach (var entry in entries)
                 {
-                    // A cancellation is checked before the next write. No
-                    // already-started journaled transaction is interrupted.
-                    result.Canceled=true;
-                    break;
-                }
-                catch (Exception ex)
-                {
-                    // Stop on the first failure, regardless of whether the
-                    // journal recovery gate can still allow new operations.
-                    result.Failed=1;
-                    result.Failure=entry.Snapshot.Name+": "+ex.Message;
-                    break;
+                    if (cancellation.IsCancellationRequested)
+                    {
+                        result.Canceled=true;
+                        break;
+                    }
+                    try
+                    {
+                        // Rechecks user-confirmed identity on disk, live Playnite
+                        // snapshot, exact IGDB ID/title/platform, and recovery ledger
+                        // before calling the one established journaled writer.
+                        CatalogGame record;
+                        if (!exact.TryGetValue(entry.IgdbId,out record))
+                            throw new ImportItemUnavailableException("Exact IGDB record is missing.");
+                        var outcome=entry.FreshStrict ?
+                            WorkspaceNativeSingleImport.ExecuteStrict(api,dataPath,reviewed,liveSnapshot,entry.Snapshot,
+                                dispatcher,entry.GameId,entry.IgdbId,entry.CatalogTitle,entry.ApprovedTitle,entry.Draft,
+                                clientId,clientSecret,cancellation,client,record,persistence) :
+                            WorkspaceNativeSingleImport.Execute(api,dataPath,reviewed,liveSnapshot,entry.Snapshot,
+                                dispatcher,entry.GameId,entry.IgdbId,entry.CatalogTitle,entry.ApprovedTitle,entry.Draft,
+                                clientId,clientSecret,cancellation,client,record,persistence);
+                        if (outcome==null)
+                            throw new InvalidOperationException("Native importer returned no result.");
+                        if (outcome.NoChanges && outcome.HasOmissions)
+                            result.Failed++;
+                        else if (outcome.NoChanges) result.Skipped++;
+                        else
+                        {
+                            result.Applied++;
+                            result.AppliedGameIds.Add(entry.GameId);
+                        }
+                        if (outcome.HasOmissions)
+                        {
+                            result.ArtworkWarnings.Add(entry.Snapshot.Name+": omitted "+outcome.OmittedArtwork);
+                            result.Unfinished[entry.GameId]="Artwork unavailable: "+outcome.OmittedArtwork;
+                        }
+                        else result.ProcessedGameIds.Add(entry.GameId);
+                        if (onProgress!=null)
+                        {
+                            try {onProgress(result.Applied+result.Skipped+result.Failed,result.Total,
+                                result.Applied,entry.Snapshot.Name);}
+                            catch (Exception) { /* UI progress cannot rewrite a committed outcome. */ }
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        // A cancellation is checked before the next write. No
+                        // already-started journaled transaction is interrupted.
+                        if (cancellation.IsCancellationRequested) result.Canceled=true;
+                        else {result.Failed++;result.Failure=entry.Snapshot.Name+": unexpected interruption; inspect recovery.";}
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        result.Failed++;
+                        result.Unfinished[entry.GameId]=ex.Message;
+                        if (ImportFailurePolicy.CanContinue(dataPath,ex))
+                        {
+                            result.ItemFailures.Add(entry.Snapshot.Name+": "+ex.Message);
+                            continue;
+                        }
+                        result.Failure=entry.Snapshot.Name+": "+ex.Message+
+                            (ex is ImportItemUnavailableException ? " Recovery check did not permit continuation." : "");
+                        break;
+                    }
                 }
             }
             return result;

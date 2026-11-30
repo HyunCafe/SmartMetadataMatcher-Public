@@ -12,10 +12,23 @@ namespace SmartMetadataMatcher
         public Guid Id { get; set; }
         public string Name { get; set; }
         public string Platform { get; set; }
+        internal long[] TargetPlatformIds; // mapped from the individual Playnite platform entries
         public int MissingCount { get; set; }
         public int MissingMask { get; set; }
-        // Independently stored Playnite date, never inferred from proposed IGDB match.
+        // Existing Playnite data. It may come from a previous provider import.
         public int LocalReleaseYear { get; set; }
+        internal string LocalReleaseValue;
+        internal bool LocalReleaseFromMatcher;
+        internal uint SteamAppId;
+        // Presentation-only context. Never used as automatic import proof.
+        internal IEnumerable<string> ReviewDevelopers, ReviewPublishers, ReviewGenres;
+
+        internal void CheckReleaseOrigin(IDictionary<Guid,string> recorded)
+        {
+            string released;
+            LocalReleaseFromMatcher=recorded.TryGetValue(Id,out released) &&
+                !String.IsNullOrEmpty(released) && LocalReleaseValue==released;
+        }
     }
 
     internal sealed class CatalogGame
@@ -34,12 +47,21 @@ namespace SmartMetadataMatcher
         public List<string> Publishers { get; set; }
         public List<string> SeriesNames { get; set; }
         public List<CatalogRelease> ReleaseDates { get; set; }
+        internal List<long> BundleIds;
+        internal List<uint> SteamAppIds;
+        internal int IncompleteMetadataMask;
         // Read-only candidate diagnostic fields; never used as a write permission.
         public long? GameTypeId { get; set; }
         public long? VersionParentId { get; set; }
         public long? ParentGameId { get; set; }
         public string VersionTitle { get; set; }
         public int RatingCount { get; set; }
+
+        internal bool HasIncompleteReleaseData(long[] requiredPlatforms)
+        {
+            return ReleaseDates!=null && ReleaseDates.Any(r=>r==null || r.PlatformId<=0 ||
+                (r.Year<1970 && requiredPlatforms.Contains(r.PlatformId)));
+        }
     }
 
     internal sealed class CatalogRelease
@@ -60,6 +82,13 @@ namespace SmartMetadataMatcher
         public CatalogInput Input { get; set; }
         public CatalogGame Game { get; set; }
         public string MatchStatus { get; set; }
+        internal bool ProviderCheckIncomplete;
+        internal bool LookupLimited;
+        internal bool CandidateScopeChecked;
+        internal bool AllCandidatesIncompatible;
+        internal bool NoCompatibleMatch;
+        internal List<CatalogGame> PlausibleCandidates;
+        internal List<CatalogGame> ReviewLeads;
         public string Reason { get; set; }
         public double Score { get; set; }
         public double RunnerUp { get; set; }
@@ -90,6 +119,13 @@ namespace SmartMetadataMatcher
     // calibrated correctness probability or permission to write to the Playnite database.
     internal static class CatalogCore
     {
+        internal static int YearFromRelease(string release)
+        {
+            var match=Regex.Match(release ?? "",@"\b(?:19|20)\d{2}\b");
+            int year;
+            return match.Success && Int32.TryParse(match.Value,out year) ? year : 0;
+        }
+
         // Exclude known non-production testing clients from metadata discovery.
         // This is a catalog-queue rule only; do not change or remove Playnite games.
         internal static bool IsTestingOnly(string name)
@@ -99,17 +135,25 @@ namespace SmartMetadataMatcher
                 Regex.IsMatch(name.Trim(), @"\bcommunity\s+test\s+environment\s*$", RegexOptions.IgnoreCase);
         }
 
-        // Mode: 0 = 20, 1 = 50 (default), 2 = all eligible remaining.
-        // Bounded count, so the caller never scans beyond its current queue.
-        internal static int NextScanCount(int remaining, int mode)
-        {
-            if (remaining <= 0) return 0;
-            if (mode == 0) return Math.Min(20, remaining);
-            if (mode == 2) return remaining;
-            return Math.Min(50, remaining);
-        }
         private static readonly Regex Index = new Regex(@"^(?:0[1-9]|[1-9][0-9])[\s._-]+(?=\p{L})", RegexOptions.Compiled);
         private static readonly Regex Spaces = new Regex(@"\s+", RegexOptions.Compiled);
+        private static readonly Regex VersionSuffix = new Regex(@"\bversion[\p{P}\s]*$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private const RegexOptions TitleOptions = RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+        private const string RomRegion = "(?:USA|Europe|Japan|World|Australia|Canada|Asia|Korea|France|Germany|UK)";
+        private const string RomLanguage = "(?:En|Ja|Fr|De|Es|It|Nl|Pt|Sv|No|Da|Fi|Ko|Zh|Ru|Pl)";
+        private static readonly Regex FileTags = new Regex(
+            @"(?:\s*\((?:" + RomRegion + @"(?:\s*,\s*" + RomRegion + @")*|" +
+            RomLanguage + @"(?:\s*,\s*" + RomLanguage + @")+|Rev(?:\s*[0-9]+[A-Z]?|\s+[A-Z])|" +
+            @"Disc\s+[0-9]{1,2})\)|\s*\[!\])+\z", TitleOptions);
+        private static readonly Regex Billing = new Regex(
+            @"^(?<release>.+?\b(?:remaster(?:ed)?|remake|edition))\s+(?:starring|featuring)\s+.+$", TitleOptions);
+        private static readonly Regex EditionMarker = new Regex(
+            @"\b(beta|playtest|test|demo|trial|launcher|sdk|legacy|remaster(?:ed)?|remake|definitive|complete|deluxe|gold|ultimate|anniversary|collection|compilation|premium|collector(?:s)?|enhanced|special|hd|goty|dlc|expansion|redux|edition|version|director(?:s)?)\b",
+            TitleOptions);
+
+        internal static bool HasEditionMarker(string title)
+        { return EditionMarker.IsMatch(title ?? ""); }
         internal static string QueryTitle(string name, string platform)
         {
             var title = Spaces.Replace((name ?? "").Trim(), " ");
@@ -153,47 +197,79 @@ namespace SmartMetadataMatcher
             // Keep this for matching only: never rewrite the user's display title.
             var conjunction = Regex.Replace(name ?? "", @"(?<=\p{L})\s*&\s*(?=\p{L})", " and ");
             var key = Flat(conjunction.Replace("+", " plus "));
-            return key.EndsWith("version", StringComparison.Ordinal) && key.Length > 12
+            return key.Length > 12 && key.EndsWith("version", StringComparison.Ordinal) &&
+                VersionSuffix.IsMatch(name ?? "")
                 ? key.Substring(0, key.Length - "version".Length) : key;
+        }
+
+        private sealed class PlatformIdentity
+        {
+            internal readonly string Key;
+            internal readonly long Id;
+            internal PlatformIdentity(string key, long id) { Key = key; Id = id; }
+        }
+
+        private static readonly Dictionary<string, PlatformIdentity> Platforms = CreatePlatformAliases();
+        private static readonly Guid SteamLibraryId = new Guid("CB91DFC9-B977-43BF-8E70-55F46E410FAB");
+
+        internal static uint PlayniteSteamAppId(Guid pluginId,string gameId)
+        {
+            uint id;
+            return pluginId==SteamLibraryId && UInt32.TryParse(gameId,NumberStyles.None,CultureInfo.InvariantCulture,out id) &&
+                gameId==id.ToString(CultureInfo.InvariantCulture) ? id : 0;
+        }
+
+        private static Dictionary<string, PlatformIdentity> CreatePlatformAliases()
+        {
+            var aliases = new Dictionary<string, PlatformIdentity>(StringComparer.Ordinal);
+            // Each row ties exact normalized aliases to one established IGDB platform.
+            // Combined consoles, store names and unknown labels never inherit an ID.
+            AddPlatform(aliases, 4, "n64", "nintendo64");
+            AddPlatform(aliases, 5, "wii", "nintendowii");
+            AddPlatform(aliases, 6, "pc", "pcwindows", "pcmicrosoftwindows", "windows", "microsoftwindows");
+            AddPlatform(aliases, 7, "ps1", "playstation", "sonyplaystation");
+            AddPlatform(aliases, 8, "ps2", "playstation2", "sonyplaystation2");
+            AddPlatform(aliases, 9, "ps3", "playstation3", "sonyplaystation3");
+            AddPlatform(aliases, 11, "xbox", "microsoftxbox");
+            AddPlatform(aliases, 12, "xbox360", "microsoftxbox360");
+            AddPlatform(aliases, 18, "nes", "nintendoentertainmentsystem", "nintendoentertainmentsystemnes",
+                "nintendofamicom", "famicom", "nesfamicom");
+            AddPlatform(aliases, 19, "snes", "supernintendoentertainmentsystem",
+                "supernintendoentertainmentsystemsnes", "supernintendo", "superfamicom", "nintendosnes", "sfc", "snessfc");
+            AddPlatform(aliases, 20, "nds", "nintendods", "ds");
+            AddPlatform(aliases, 21, "gamecube", "nintendogamecube", "ngc");
+            AddPlatform(aliases, 22, "gbc", "nintendogameboycolor", "gameboycolor");
+            AddPlatform(aliases, 23, "dreamcast", "segadreamcast");
+            AddPlatform(aliases, 24, "gba", "nintendogameboyadvance", "gameboyadvance");
+            AddPlatform(aliases, 29, "genesis", "segamegadrivegenesis", "segamegadrive", "megadrivegenesis", "megadrive");
+            AddPlatform(aliases, 32, "saturn", "segasaturn");
+            AddPlatform(aliases, 33, "gb", "nintendogameboy", "gameboy");
+            AddPlatform(aliases, 35, "gamegear", "segagamegear");
+            AddPlatform(aliases, 37, "3ds", "nintendo3ds");
+            AddPlatform(aliases, 38, "psp", "sonyplaystationportable", "playstationportable");
+            AddPlatform(aliases, 41, "wiiu", "nintendowiiu");
+            AddPlatform(aliases, 48, "ps4", "playstation4", "sonyplaystation4");
+            AddPlatform(aliases, 49, "xboxone", "microsoftxboxone");
+            AddPlatform(aliases, 130, "switch", "nintendoswitch");
+            AddPlatform(aliases, 167, "ps5", "playstation5", "sonyplaystation5");
+            AddPlatform(aliases, 169, "xboxseries", "xboxseriesxs", "microsoftxboxseries",
+                "microsoftxboxseriesxs");
+            return aliases;
+        }
+
+        private static void AddPlatform(Dictionary<string, PlatformIdentity> aliases, long id,
+            string key, params string[] names)
+        {
+            var platform = new PlatformIdentity(key, id);
+            aliases.Add(key, platform);
+            foreach (var name in names) aliases.Add(name, platform);
         }
 
         internal static string PlatformKey(string platform)
         {
-            // Exact aliases only. Substring matching conflates multi-platform
-            // records and custom names with a single console.
-            var x = Flat(platform);
-            switch(x)
-            {
-                case "nintendogameboyadvance": case "gameboyadvance": case "gba": return "gba";
-                case "nintendogameboycolor": case "gameboycolor": case "gbc": return "gbc";
-                case "nintendogameboy": case "gameboy": case "gb": return "gb";
-                case "sonyplaystationportable": case "playstationportable": case "psp": return "psp";
-                case "nintendods": case "nds": case "ds": return "nds";
-                case "nintendo3ds": case "3ds": return "3ds";
-                case "pcwindows": case "pcmicrosoftwindows": case "windows": case "pc": return "pc";
-                case "sonyplaystation2": case "playstation2": case "ps2": return "ps2";
-                case "sonyplaystation": case "playstation": case "ps1": return "ps1";
-                case "nintendoswitch": case "switch": return "switch";
-                // Exact console aliases only: source/launcher text, combined consoles,
-                // and ambiguous abbreviations never create strict IGDB identity evidence.
-                case "sonyplaystation3": case "playstation3": case "ps3": return "ps3";
-                case "nintendogamecube": case "gamecube": case "ngc": return "gamecube";
-                case "nintendowii": case "wii": return "wii";
-                case "nintendowiiu": case "wiiu": return "wiiu";
-                case "nintendo64": case "n64": return "n64";
-                case "nintendoentertainmentsystem": case "nintendofamicom":
-                case "famicom": case "nes": case "nesfamicom": return "nes";
-                case "supernintendoentertainmentsystem": case "supernintendo":
-                case "superfamicom": case "snes": case "sfc": case "snessfc": return "snes";
-                case "segamegadrivegenesis": case "segamegadrive":
-                case "megadrivegenesis": case "megadrive": case "genesis": return "genesis";
-                case "segagamegear": case "gamegear": return "gamegear";
-                case "segadreamcast": case "dreamcast": return "dreamcast";
-                case "segasaturn": case "saturn": return "saturn";
-                case "microsoftxbox360": case "xbox360": return "xbox360";
-                case "microsoftxbox": case "xbox": return "xbox";
-                default: return x;
-            }
+            var key = Flat(platform);
+            PlatformIdentity identity;
+            return Platforms.TryGetValue(key, out identity) ? identity.Key : key;
         }
 
         // Search leads are deliberately separate from trusted title evidence.
@@ -201,6 +277,7 @@ namespace SmartMetadataMatcher
         internal static string DiscoveryTitle(string name, string platform)
         {
             var title=QueryTitle(name,platform);
+            title=WithoutPlatformWrapper(title,MapPlatforms((platform ?? "").Split(',')),true);
             title=Index.Replace(title, "");
             var suffix=Regex.Match(title,@"^(?<name>.+?)\s+(?<tag>[A-Za-z0-9]+)$");
             long platformId=PlatformId(platform);
@@ -209,39 +286,51 @@ namespace SmartMetadataMatcher
             return title;
         }
 
-        // A few stable platform IDs, used only for corroboration. No forced platform
-        // restriction at query time: a different-platform result must stay visible for review.
         internal static long PlatformId(string platform)
         {
-            switch (PlatformKey(platform))
-            {
-                case "pc": return 6;
-                case "nds": return 20;
-                case "gbc": return 22;
-                case "gba": return 24;
-                case "gb": return 33;
-                case "3ds": return 37;
-                case "psp": return 38;
-                case "ps1": return 7;
-                case "ps2": return 8;
-                case "switch": return 130;
-                // IGDB stable platform identifiers; these corroborate a candidate,
-                // they never authorize importing without complete strict evidence.
-                case "ps3": return 9;
-                case "gamecube": return 21;
-                case "wii": return 5;
-                case "wiiu": return 41;
-                case "n64": return 4;
-                case "nes": return 18;
-                case "snes": return 19;
-                case "genesis": return 29;
-                case "gamegear": return 35;
-                case "dreamcast": return 23;
-                case "saturn": return 32;
-                case "xbox": return 11;
-                case "xbox360": return 12;
-                default: return 0;
-            }
+            PlatformIdentity identity;
+            return Platforms.TryGetValue(Flat(platform), out identity) ? identity.Id : 0;
+        }
+
+        internal static string PlatformLabel(IEnumerable<string> names)
+        {
+            return String.Join(", ",(names ?? Enumerable.Empty<string>()).OrderBy(name=>name,StringComparer.Ordinal));
+        }
+
+        internal static long[] MapPlatforms(IEnumerable<string> names)
+        {
+            var ids=(names ?? Enumerable.Empty<string>()).Select(PlatformId).Distinct().OrderBy(id=>id).ToArray();
+            return ids.Contains(0L) ? new long[0] : ids;
+        }
+
+        internal static long[] TargetPlatforms(CatalogInput input)
+        {
+            return input==null ? new long[0] :
+                input.TargetPlatformIds ?? MapPlatforms((input.Platform ?? "").Split(','));
+        }
+
+        internal static bool CoversPlatforms(IEnumerable<long> listed,long[] required)
+        {
+            if (listed==null || required.Length==0) return false;
+            var ids=listed as ICollection<long> ?? listed.ToList();
+            return ids.Count>0 && ids.All(id=>id>0) && required.All(ids.Contains);
+        }
+
+        internal static string PlatformFilter(long[] ids)
+        {
+            return ids.Length==0 ? "" : ids.Length==1 ? ids[0].ToString(CultureInfo.InvariantCulture) :
+                "["+String.Join(",",ids.Select(id=>id.ToString(CultureInfo.InvariantCulture)))+"]";
+        }
+
+        // An explicit platform label can be a local wrapper. Keep the
+        // literal title in discovery so an explicit catalog edition can still compete.
+        internal static string WithoutPlatformWrapper(string title,long[] platforms,bool bareLabel=false)
+        {
+            var match=Regex.Match(title,@"^(?<title>.+?)\s+\((?<tag>[^()]+)\)$");
+            if (!match.Success && bareLabel)
+                match=Regex.Match(title,@"^(?<title>.+?)\s+(?<tag>[A-Z][A-Z0-9]{1,5})$");
+            return platforms.Length==1 && match.Success && PlatformId(match.Groups["tag"].Value)==platforms[0]
+                ? match.Groups["title"].Value : title;
         }
 
         private static string CleanPunctuation(string s)
@@ -262,12 +351,14 @@ namespace SmartMetadataMatcher
                 variants.Add(new CatalogQuery { Text=value, StrongEvidence=trusted });
             };
             add(primary,true);
-            var discovery=DiscoveryTitle(name,platform);
+            var discoveryTitle=DiscoveryTitle(name,platform);
+            var discovery=FileTags.Replace(discoveryTitle, "").TrimEnd();
             add(discovery,false);
             // Punctuation and conjunction substitutions frequently repair provider search.
-            var punctuation=CleanPunctuation(primary);
-            if(!String.Equals(primary,punctuation,StringComparison.OrdinalIgnoreCase))
-                add(punctuation,primary.IndexOf('+')<0);
+            var punctuationSource=String.Equals(discoveryTitle,discovery,StringComparison.Ordinal)?primary:discovery;
+            var punctuation=CleanPunctuation(punctuationSource);
+            if(!String.Equals(punctuationSource,punctuation,StringComparison.OrdinalIgnoreCase))
+                add(punctuation,String.Equals(primary,punctuationSource,StringComparison.Ordinal) && primary.IndexOf('+')<0);
             var ampersand=Regex.Replace(primary,@"\band\b","&",RegexOptions.IgnoreCase);
             if(!String.Equals(primary,ampersand,StringComparison.OrdinalIgnoreCase))
                 add(ampersand,true);
@@ -275,8 +366,8 @@ namespace SmartMetadataMatcher
             // their own exact-title and platform checks before import.
             var withoutArticle=Regex.Match(primary,@"^(?:The)\s+(?<rest>\p{L}{5,}(?:\s+.*)?)$",RegexOptions.IgnoreCase);
             if(withoutArticle.Success) add(withoutArticle.Groups["rest"].Value,false);
-            var starring=Regex.Match(primary,@"^(?<base>.+?\bRemaster(?:ed)?)\s+Starring\s+.+$",RegexOptions.IgnoreCase);
-            if(starring.Success) add(starring.Groups["base"].Value,false);
+            var billing=Billing.Match(primary);
+            if(billing.Success) add(billing.Groups["release"].Value,false);
 
             // Limited discovery fallbacks for incomplete ROM-list titles. These
             // variants are NEVER identity evidence for unattended writes.
@@ -291,8 +382,6 @@ namespace SmartMetadataMatcher
             var sequence=Regex.Match(discovery,@"^(?<series>.+?)\s+[0-9]+\s*[-:]\s*(?<subtitle>.+)$");
             if(sequence.Success)
                 add(sequence.Groups["series"].Value+": "+sequence.Groups["subtitle"].Value,false);
-            var rev=Regex.Match(primary,@"^(.+?)\s*\((?:USA|Europe|Japan|Rev\s*[0-9]+)\)$",RegexOptions.IgnoreCase);
-            if(rev.Success) add(rev.Groups[1].Value,false);
             // A base-title search for install/client/beta labels is discovery only.
             var extra=Regex.Match(primary,
                 @"^(?<base>.+?)(?:\s*[-:]\s*|\s+)(?:(?:DS\s+)?Beta(?:\s+Test)?|Playtest|Starter\s+Access|Test|Launcher|Mod\s+SDK)$",
@@ -330,14 +419,12 @@ namespace SmartMetadataMatcher
                 // Never preserve paired slashes or comment-like fragments.
                 var titleSlash=c=='/' && i>0 && i+1<raw.Length &&
                     Char.IsLetterOrDigit(raw[i-1]) && Char.IsLetterOrDigit(raw[i+1]);
-                if (Char.IsLetterOrDigit(c) || c==' ' || c=='\'' || c=='-' || c==':' || c=='&' || c=='+' || titleSlash)
+                if (Char.IsLetterOrDigit(c) || c=='•' || c==' ' || c=='\'' || c=='-' || c==':' || c=='&' || c=='+' || c=='_' || titleSlash)
                     safe.Append(c);
             }
             var clean=Spaces.Replace(safe.ToString()," ").Trim();
             if (clean.Length < 1) return "";
-            return "fields id,name,summary,platforms.id,platforms.name,alternative_names.name," +
-                "cover.image_id,screenshots.image_id,first_release_date,game_type,version_parent," +
-                "parent_game,version_title,total_rating_count,release_dates.date,release_dates.platform.id; search \"" + clean + "\"; limit 40;";
+            return IgdbReadOnly.IdentityFields+"; search \""+clean+"\"; limit 40;";
         }
 
         // Exact-name fallback is only used for read-only discovery when the
@@ -345,17 +432,16 @@ namespace SmartMetadataMatcher
         // additional APICalypse commands. A match still goes through Choose().
         internal static string BuildExactNameQueryBody(string phrase)
         {
-            if(String.IsNullOrWhiteSpace(phrase) || phrase.Length>100) return "";
-            // Reject rather than rewrite names: this is an exact provider-name
-            // filter and must never silently broaden the requested identity.
-            if(phrase.Any(c=>!(Char.IsLetterOrDigit(c) || c==' ' || c=='-' || c==':' ||
-                c=='&' || c=='/' || c=='\'' || c=='.' || c=='+' || c=='!' ||
-                c=='?' || c==',' || c=='(' || c==')'))) return "";
-            var value=Spaces.Replace(phrase.Trim()," ");
-            if(value.Length<1)return "";
-            return "fields id,name,summary,platforms.id,platforms.name,alternative_names.name,"+
-                "cover.image_id,screenshots.image_id,first_release_date,game_type,version_parent,"+
-                "parent_game,version_title,total_rating_count,release_dates.date,release_dates.platform.id; where name ~ \""+value+"\"; limit "+CatalogSmartResolver.MaxLookupResults+";";
+            var value=SafeTitleFilter(phrase);
+            if(value.Length==0)return "";
+            return IgdbReadOnly.IdentityFields+"; where name ~ \""+value+"\"; limit "+CatalogSmartResolver.MaxLookupResults+";";
+        }
+
+        internal static string SafeTitleFilter(string title)
+        {
+            if (String.IsNullOrWhiteSpace(title) || title.Length>100 ||
+                title.Any(c=>!(Char.IsLetterOrDigit(c) || " -_:&/’'.+!?,()•–—".IndexOf(c)>=0))) return "";
+            return Spaces.Replace(title.Trim()," ");
         }
 
         // Narrow automatic-batch gate. It is deliberately stricter than the
@@ -366,7 +452,8 @@ namespace SmartMetadataMatcher
         {
             // Smart resolutions use independently checked rival ranking. The live
             // writer has a separate exact-ID recheck for these fresh-only decisions.
-            if(match==null || !CatalogSmartResolver.LiveIdentityCompatible(match.Input,match.Game))return false;
+            if(match==null || match.ProviderCheckIncomplete || match.LookupLimited ||
+                !CatalogSmartResolver.LiveIdentityCompatible(match.Input,match.Game))return false;
             if(match!=null && match.SmartAutoEvidence && match.Input!=null &&
                 match.Game!=null && match.MatchStatus=="Strong candidate" &&
                 match.StructuredPlatformEvidence && match.PlatformMatches &&
@@ -378,8 +465,7 @@ namespace SmartMetadataMatcher
                (match.Game.FirstReleaseYear<1970 && !match.UndatedExactContextEvidence) ||
                match.Score<0.995 || match.AliasOnlyUnrelatedTitle ||
                match.EditionConflict || match.Game.PlatformIds==null) return false;
-            long platformId=PlatformId(match.Input.Platform);
-            if(platformId<=0 || !match.Game.PlatformIds.Contains(platformId)) return false;
+            if(!CoversPlatforms(match.Game.PlatformIds,TargetPlatforms(match.Input))) return false;
             return match.StructuredPlatformEvidence &&
                 match.ExactTrustedTitleEvidence &&
                 match.UniqueExactSamePlatform && !match.GenericTitleAmbiguity;
@@ -389,49 +475,72 @@ namespace SmartMetadataMatcher
         // opposite order. Identical complete token multisets (including digits),
         // rather than a generic token-overlap threshold, are usable evidence.
         // A high score still requires the separate unique-ID/platform checks.
-        private static bool ExactReorderedTokens(string left, string right)
+        private sealed class ComparisonTitle
         {
-            Func<string,List<string>> tokens = value => {
-                var normalized = (value ?? "").Normalize(NormalizationForm.FormD).ToLowerInvariant();
-                var plain = new StringBuilder();
+            internal readonly string Key;
+            private readonly string text;
+            private string[] sortedTokens;
+
+            internal ComparisonTitle(string value)
+            {
+                text = value ?? "";
+                Key = TitleKey(text);
+            }
+
+            internal string[] SortedTokens()
+            {
+                if (sortedTokens != null) return sortedTokens;
+                var normalized = text.Normalize(NormalizationForm.FormD).ToLowerInvariant();
+                var plain = new StringBuilder(normalized.Length);
                 foreach (var ch in normalized)
                 {
                     if (CharUnicodeInfo.GetUnicodeCategory(ch) == UnicodeCategory.NonSpacingMark) continue;
-                    if(ch=='+')plain.Append(" plus ");
+                    if (ch == '+') plain.Append(" plus ");
                     else plain.Append(Char.IsLetterOrDigit(ch) ? ch : ' ');
                 }
-                return Regex.Matches(plain.ToString(), @"[\p{L}\p{N}]+")
-                    .Cast<Match>().Select(m => m.Value).OrderBy(t => t, StringComparer.Ordinal).ToList();
-            };
-            var a = tokens(left);
-            if (a.Count < 5) return false;
-            var b = tokens(right);
-            return a.Count == b.Count && a.SequenceEqual(b, StringComparer.Ordinal);
+                sortedTokens = plain.ToString().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                Array.Sort(sortedTokens, StringComparer.Ordinal);
+                return sortedTokens;
+            }
         }
 
-        private static double TextSimilarity(string a, string b)
+        private static double TextSimilarity(ComparisonTitle left, ComparisonTitle right)
         {
-            if (ExactReorderedTokens(a,b)) return 1;
-            a = TitleKey(a); b = TitleKey(b);
+            var a = left.Key;
+            var b = right.Key;
             if (a.Length==0 || b.Length==0) return 0;
             if (a==b) return 1;
-            var previous=Enumerable.Range(0,b.Length+1).ToArray();
-            var current=new int[b.Length+1];
-            for(int i=1;i<=a.Length;i++)
+            var tokens = left.SortedTokens();
+            if (tokens.Length >= 5 && tokens.SequenceEqual(right.SortedTokens(), StringComparer.Ordinal)) return 1;
+            return 1 - (double)EditDistance(a, b) / Math.Max(a.Length, b.Length);
+        }
+
+        internal static int EditDistance(string a, string b)
+        {
+            // Identical leading and trailing spans do not contribute to edit distance.
+            int start = 0, aEnd = a.Length, bEnd = b.Length;
+            while (start < aEnd && start < bEnd && a[start] == b[start]) start++;
+            while (aEnd > start && bEnd > start && a[aEnd - 1] == b[bEnd - 1]) { aEnd--; bEnd--; }
+            int columns = bEnd - start;
+            var previous = new int[columns + 1];
+            var current = new int[columns + 1];
+            for (int j = 1; j <= columns; j++) previous[j] = j;
+            for (int i = 1; i <= aEnd - start; i++)
             {
-                current[0]=i;
-                for(int j=1;j<=b.Length;j++)
-                    current[j]=Math.Min(Math.Min(previous[j]+1,current[j-1]+1),previous[j-1]+(a[i-1]==b[j-1]?0:1));
-                var temp=previous;previous=current;current=temp;
+                current[0] = i;
+                for (int j = 1; j <= columns; j++)
+                    current[j] = Math.Min(Math.Min(previous[j] + 1, current[j - 1] + 1),
+                        previous[j - 1] + (a[start + i - 1] == b[start + j - 1] ? 0 : 1));
+                var temp = previous; previous = current; current = temp;
             }
-            return Math.Max(0,1-(double)previous[b.Length]/Math.Max(a.Length,b.Length));
+            return previous[columns];
         }
 
         // IGDB alternative_names may link a game to a local/bootleg title that
         // is *not* the same edition. Treat wholly unrelated official names as
         // review candidates even when the alternative-name similarity is 1.0.
         // This intentionally errs on the side of manual review for translations.
-        private static bool HasNonBaseEditionQualifier(string title)
+        internal static bool HasNonBaseEditionQualifier(string title)
         {
             var text=title??"";
             return Regex.IsMatch(text,
@@ -450,10 +559,7 @@ namespace SmartMetadataMatcher
             if(target.Length>=4 && source.StartsWith(target,StringComparison.Ordinal))return true;
             // A matching platform and an exact alias are not enough to collapse
             // a remaster, edition or client build into the base game's identity.
-            const string marker=@"(?:^|[^\p{L}\p{N}])(?:remaster(?:ed)?|redux|definitive|deluxe|ultimate|anniversary|director'?s\s+cut|edition)(?:$|[^\p{L}\p{N}])";
-            bool inputHas=Regex.IsMatch(requested??"",marker,RegexOptions.IgnoreCase);
-            bool officialHas=Regex.IsMatch(official??"",marker,RegexOptions.IgnoreCase);
-            return inputHas!=officialHas;
+            return HasEditionMarker(requested) != HasEditionMarker(official);
         }
 
         private static bool PlausiblyRelatedCanonicalTitle(string inputTitle,string officialTitle)
@@ -470,7 +576,7 @@ namespace SmartMetadataMatcher
             a.ExceptWith(new[]{"game","version","edition","super","the"});
             b.ExceptWith(new[]{"game","version","edition","super","the"});
             if(a.Overlaps(b))return true;
-            return TextSimilarity(inputTitle,officialTitle)>=0.62;
+            return TextSimilarity(new ComparisonTitle(inputTitle), new ComparisonTitle(officialTitle)) >= 0.62;
         }
 
         // Review-only anchor for partial titles, publisher/franchise prefixes,
@@ -491,32 +597,34 @@ namespace SmartMetadataMatcher
         internal static CatalogMatch Choose(CatalogInput input, IEnumerable<CatalogGame> games)
         {
             var variants=QueryVariants(input.Name,input.Platform);
+            var comparisonQueries = variants.Select(v => new ComparisonTitle(v.Text)).ToArray();
             var key=PlatformKey(input.Platform);
-            var expectedPlatformId=PlatformId(input.Platform);
+            var targetPlatforms=TargetPlatforms(input);
             var choices=new List<Tuple<CatalogMatch,double,bool>>();
             foreach(var game in (games ?? Enumerable.Empty<CatalogGame>()).Where(g=>g!=null && g.Id>0)
                 .GroupBy(g=>g.Id).Select(g=>g.First()))
             {
-                var names=new List<string> { game.Name ?? "" };
-                if(game.Aliases!=null) names.AddRange(game.Aliases.Where(x=>!String.IsNullOrWhiteSpace(x)));
+                var names = new List<ComparisonTitle> { new ComparisonTitle(game.Name) };
+                if (game.Aliases != null)
+                    names.AddRange(game.Aliases.Where(x => !String.IsNullOrWhiteSpace(x)).Select(x => new ComparisonTitle(x)));
                 double bestSimilarity=0;
+                double canonicalSimilarity = 0;
                 bool exactTrusted=false;
-                foreach(var variant in variants)
-                    foreach(var n in names)
+                for (int variant = 0; variant < comparisonQueries.Length; variant++)
+                    for (int name = 0; name < names.Count; name++)
                     {
-                        var sim=TextSimilarity(variant.Text,n);
+                        var sim = TextSimilarity(comparisonQueries[variant], names[name]);
                         if(sim>bestSimilarity) bestSimilarity=sim;
-                        if(sim==1 && variant.StrongEvidence) exactTrusted=true;
+                        if (name == 0 && sim > canonicalSimilarity) canonicalSimilarity = sim;
+                        if(sim==1 && variants[variant].StrongEvidence) exactTrusted=true;
                     }
                 // Canonical name relevance breaks score ties before catalog ID.
                 // An exact provider alias is not automatically better than an
                 // edition-specific official name (e.g., Final Fantasy II vs IV).
-                double canonicalSimilarity=variants.Select(v=>TextSimilarity(v.Text,game.Name))
-                    .DefaultIfEmpty(0).Max();
                 bool hasIds=game.PlatformIds!=null && game.PlatformIds.Count>0;
                 var listed=(game.Platforms ?? new List<string>()).Select(PlatformKey).ToList();
-                bool platformMatches=expectedPlatformId>0 && hasIds
-                    ? game.PlatformIds.Contains(expectedPlatformId)
+                bool platformMatches=hasIds && targetPlatforms.Length>0
+                    ? CoversPlatforms(game.PlatformIds,targetPlatforms)
                     : key.Length>0 && listed.Contains(key);
                 bool hasPlatformEvidence=hasIds || listed.Count>0;
                 double score=bestSimilarity*0.78+(platformMatches?0.22:0);
@@ -555,9 +663,7 @@ namespace SmartMetadataMatcher
                 // corroboration. Aliases alone are insufficient. This path can
                 // produce Review only, never a Strong or unattended match.
                 var requested=QueryTitle(input.Name,input.Platform);
-                var review=ordered.FirstOrDefault(x=>expectedPlatformId>0 &&
-                    x.Item1.Game.PlatformIds!=null &&
-                    x.Item1.Game.PlatformIds.Contains(expectedPlatformId) &&
+                var review=ordered.FirstOrDefault(x=>CoversPlatforms(x.Item1.Game.PlatformIds,targetPlatforms) &&
                     (PlausibleManualReviewAnchor(requested,x.Item1.Game.Name) ||
                      PlausibleManualReviewAnchor(DiscoveryTitle(input.Name,input.Platform),x.Item1.Game.Name)));
                 if(review==null)
@@ -581,8 +687,7 @@ namespace SmartMetadataMatcher
             bool uniqueExact=exactPlatform.Count==1 && exactPlatform[0].Item1.Game.Id==top.Game.Id;
             // An unknown release date is absence of evidence, not a conflicting
             // platform. Undated short titles need additional catalog context.
-            bool catalogPlatformId=expectedPlatformId>0 && top.Game.PlatformIds!=null &&
-                top.Game.PlatformIds.Contains(expectedPlatformId);
+            bool catalogPlatformId=CoversPlatforms(top.Game.PlatformIds,targetPlatforms);
             bool undatedContext=top.Game.FirstReleaseYear<1970 && catalogPlatformId &&
                 uniqueExact && first.Item3 && first.Item2>=0.99999 &&
                 !String.IsNullOrWhiteSpace(top.Game.Summary) &&
@@ -597,8 +702,7 @@ namespace SmartMetadataMatcher
                 uniqueExact && !generic && !unrelatedAlias && !nonBaseLabel && !editionConflict;
             top.ExactTrustedTitleEvidence=first.Item3;
             top.UniqueExactSamePlatform=uniqueExact;
-            top.StructuredPlatformEvidence=expectedPlatformId>0 &&
-                top.Game.PlatformIds!=null && top.Game.PlatformIds.Contains(expectedPlatformId);
+            top.StructuredPlatformEvidence=catalogPlatformId;
             top.GenericTitleAmbiguity=generic;
             top.AliasOnlyUnrelatedTitle=unrelatedAlias;
             top.EditionConflict=editionConflict;

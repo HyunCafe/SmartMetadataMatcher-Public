@@ -20,11 +20,6 @@ internal static class CatalogCoreTests
         Assert(!CatalogCore.IsTestingOnly("Test Drive Unlimited"), "normal Test title retained");
         Assert(!CatalogCore.IsTestingOnly("The Public Test of Time"), "title containing test words retained");
         Assert(!CatalogCore.IsTestingOnly("Mazes of Fates DS Beta"), "unrelated beta not silently excluded");
-        Assert(CatalogCore.NextScanCount(120,0)==20, "20-game selection");
-        Assert(CatalogCore.NextScanCount(120,1)==50, "50-game selection");
-        Assert(CatalogCore.NextScanCount(120,2)==120, "all remaining selection");
-        Assert(CatalogCore.NextScanCount(12,1)==12, "remaining count is bounded");
-        Assert(CatalogCore.NextScanCount(0,2)==0, "empty queue yields no scan");
         Assert(CatalogCore.QueryTitle("Pokemon Fire Red", "Nintendo Game Boy Advance") == "Pokemon Fire Red", "clean title remains unchanged");
         Assert(CatalogCore.QueryTitle("10 Second Ninja X", "PC (Windows)") == "10 Second Ninja X", "preserve actual numbered PC title");
         Assert(CatalogCore.QueryTitle("Cladun X 2 PSP", "Sony PlayStation Portable") == "Cladun X 2 PSP", "platform suffix preserved as title evidence");
@@ -49,6 +44,26 @@ internal static class CatalogCoreTests
             "bounded search variants preserve the source title");
         Assert(variants.Any(x=>x.Text=="Orchid Ledger Advance" && !x.StrongEvidence),
             "abbreviation expansion for any title is discovery only");
+        foreach (var suffix in new[] { " (USA, Europe)", " (Japan) (Disc 2)", " (World) [!]",
+            " (Europe) (En,Fr,De) (Rev A)" })
+        {
+            const string title = "Azure Harbor: Deep Current";
+            const string platform = "Sony PlayStation";
+            var tagged = title + suffix;
+            var queries = CatalogCore.QueryVariants(tagged, platform);
+            Assert(queries[0].Text == tagged && queries[0].StrongEvidence &&
+                queries.Skip(1).Any(x => x.Text == title) && queries.Skip(1).All(x => !x.StrongEvidence),
+                "structured ROM tag is removed only from discovery evidence: " + suffix);
+            var candidate = new CatalogGame { Id=576, Name=title, FirstReleaseYear=1999,
+                GameTypeId=0, PlatformIds=new List<long>{7} };
+            var taggedMatch = CatalogCore.Choose(new CatalogInput { Name=tagged, Platform=platform },
+                new[] { candidate });
+            Assert(taggedMatch.Game == candidate && !CatalogCore.CanAutoPlan(taggedMatch),
+                "tagged discovery can suggest the exact candidate without promoting it to strict");
+        }
+        foreach (var suffix in new[] { " (Encore)", " (Deluxe Edition)", " (Disc Golf)", " [Episode 2]" })
+            Assert(!CatalogCore.QueryVariants("Azure Harbor" + suffix, "Sony PlayStation")
+                .Any(x => x.Text == "Azure Harbor"), "preserve title and edition words: " + suffix);
         Assert(CatalogCore.QueryVariants("10 Second Ninja X","PC (Windows)")[0].Text=="10 Second Ninja X", "preserve legitimate PC leading number");
         Assert(CatalogCore.PlatformId("Game Boy Advance")==24 && CatalogCore.PlatformId("PlayStation Portable")==38, "structured platform identifiers");
         // Explicit console mappings are corroboration only. Cross-platform or
@@ -59,12 +74,13 @@ internal static class CatalogCoreTests
             Tuple.Create("Nintendo Wii",5L), Tuple.Create("Wii U",41L),
             Tuple.Create("Nintendo 64",4L), Tuple.Create("N64",4L),
             Tuple.Create("NES (Famicom)",18L), Tuple.Create("SNES (SFC)",19L),
+            Tuple.Create("Nintendo SNES",19L),
             Tuple.Create("Mega Drive (Genesis)",29L), Tuple.Create("Game Gear",35L),
             Tuple.Create("Dreamcast",23L), Tuple.Create("Sega Saturn",32L),
             Tuple.Create("Xbox 360",12L), Tuple.Create("Xbox",11L)})
             Assert(CatalogCore.PlatformId(mapping.Item1)==mapping.Item2,
                 "exact platform alias: "+mapping.Item1);
-        foreach (var uncertain in new [] {"PS3, PC (Windows)", "GameCube / Wii",
+        foreach (var uncertain in new [] {"PS3, PC (Windows)", "GameCube / Wii", "Nintendo SNES, PC (Windows)",
             "PS3 Homebrew", "Xbox Cloud Gaming", "Custom Launcher", "Nintendo Switch 2"})
             Assert(CatalogCore.PlatformId(uncertain)==0,
                 "mixed or unknown platform must not gain automatic identity trust: "+uncertain);

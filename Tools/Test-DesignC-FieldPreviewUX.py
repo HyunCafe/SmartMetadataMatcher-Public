@@ -1,37 +1,39 @@
 #!/usr/bin/env python3
 """v0.5.59 source-only UX guards; not a substitute for WPF/Playnite runtime tests."""
 from pathlib import Path
+from workspace_source import read_workspace
 root = Path(__file__).resolve().parents[1]
-ui = (root/'Source/LibraryWorkspacePreview.cs').read_text(encoding='utf-8-sig')
+ui = read_workspace(root)
 assert 'private void EditFocusedDraft()' in ui
-assert 'if (!LiveFieldPreviewMatches(selected)) return;' in ui
+assert 'if (!LiveFieldPreviewMatches(selected))' in ui and 'CheckLiveFieldAvailability(()=>{' in ui and 'LiveFieldPreviewMatches(focused)) EditFocusedDraft();' in ui
 assert 'WorkspaceDraftPolicy.Save(current, compared, draft, library)' in ui
 assert 'if (!LiveFieldPreviewMatches(selected))' in ui
 # The inspector, not the selected game table, owns the decorative preview.
-a = ui.index('var proposedTitle = Label("POSSIBLE FIELD CHANGES · READ-ONLY"')
-b = ui.index('draftStatus = Label("No draft saved."', a)
+a = ui.index('var proposedTitle = Label("Metadata preview · read-only"')
+b = ui.index('customFields.Children.Add(fieldComparison);', a)
 preview = ui[a:b]
+style = ui.split('private static void ConfigureReadOnlyReviewGrid(',1)[1].split('private static ScrollViewer ReviewScrollViewer(',1)[0]
 checks = {
-    'editor comes before decorative grid': ui.index('editDraftButton = ActionButton("Choose fields / custom text"') < a,
-    'editor requires live evidence': 'editDraftButton.IsEnabled = !scanning && !checkingLiveFields && hasLiveFields;' in ui,
-    'disabled editor shows prerequisite': '"Check IGDB fields first"' in ui and 'ToolTipService.SetShowOnDisabled(editDraftButton, true);' in ui,
-    'read-only title announces intent': 'POSSIBLE FIELD CHANGES · READ-ONLY' in preview,
+    'editor comes before decorative grid': ui.index('editDraftButton = ActionButton("Customize metadata"') < a,
+    'editor requires live evidence': 'editDraftButton.IsEnabled = !BusyForNavigation() && hasSavedId && row.IdentityConflict==null;' in ui and 'if (!LiveFieldPreviewMatches(selected))' in ui and 'WorkspaceDraftPolicy.CheckComparison(before, compared);' in ui,
+    'custom editor checks prerequisite internally': 'Checks exact IGDB fields automatically.' in ui and 'CheckLiveFieldAvailability(()=>{' in ui and 'LiveFieldPreviewMatches(focused)) EditFocusedDraft();' in ui and 'ToolTipService.SetShowOnDisabled(editDraftButton, true);' in ui,
+    'read-only title announces intent': 'Metadata preview · read-only' in preview,
     'comparison does not accept text edits': 'IsReadOnly = true' in preview,
-    'only comparison row clicks suppressed': 'if (hit is DataGridRow) args.Handled = true;' in preview,
-    'click interception stops at grid': 'hit != fieldComparison' in preview,
-    'both pointer buttons covered': 'fieldComparison.PreviewMouseLeftButtonDown += preventPreviewSelection;' in preview and 'fieldComparison.PreviewMouseRightButtonDown += preventPreviewSelection;' in preview,
+    'only comparison row clicks suppressed': 'if (hit is DataGridRow) args.Handled = true;' in style,
+    'click interception stops at grid': 'hit != grid' in style and 'ConfigureReadOnlyReviewGrid(fieldComparison,true);' in preview,
+    'both pointer buttons covered': 'grid.PreviewMouseLeftButtonDown += preventRowSelection;' in style and 'grid.PreviewMouseRightButtonDown += preventRowSelection;' in style,
     'scrollbars not suppressed globally': 'fieldComparison.IsHitTestVisible = false' not in preview and 'fieldComparison.PreviewMouseWheel' not in preview,
-    'preview cells nonfocusable': 'previewCells.Setters.Add(new Setter(UIElement.FocusableProperty, false));' in preview,
-    'preview rows nonfocusable': 'previewRows.Setters.Add(new Setter(UIElement.FocusableProperty, false));' in preview,
-    'main game selection preserved': 'table.SelectionChanged += (sender, args) => {UpdateInspector(); UpdateSelectionSummary();};' in ui,
+    'preview cells nonfocusable': 'cells.Setters.Add(new Setter(UIElement.FocusableProperty, false));' in style,
+    'preview rows nonfocusable': 'rows.Setters.Add(new Setter(UIElement.FocusableProperty, false));' in style,
+    'main game selection preserved': 'table.SelectionChanged += (sender, args) => {if (!restoringSelection) UpdateScanControls();};' in ui,
     'main right-click menu remains': 'table.PreviewMouseRightButtonDown += (sender,args) =>' in ui and 'table.ContextMenu = context;' in ui,
     'no accidental addition of Playnite write': all(x not in ui for x in ('api.Database.Games.Update(', 'CatalogEnrichmentWriter.ApplyOne(', 'CatalogEnrichmentWriter.UndoLast(', 'new IgdbReadOnly(')),
-    'still uses existing session-only draft': 'draftStates[selected.GameId] = saved;' in ui,
-    'workable importer clearly named': 'final Design C approval' in ui and
+    'still uses existing session-only draft': 'reviewState.SaveDraft(selected.GameId, saved);' in ui,
+    'workable importer clearly named': 'Review changes...' in ui and
         'StartNativeSingleImport(chosen,plan,dialog' in ui and
         'StartNativeConfirmedBatch(chosen,plan,dialog' in ui,
     'no stale Classic-only import claim': 'imports still use Classic' not in ui,
-    'launch menu does not claim read-only': 'Open Library Workspace (Design C preview)...' in (root/'Source/Plugin.cs').read_text(encoding='utf-8-sig'),
+    'launch menu does not claim read-only': 'Open Library Workspace...' in (root/'Source/Plugin.cs').read_text(encoding='utf-8-sig'),
 }
 fail = [name for name, value in checks.items() if not value]
 if fail: raise SystemExit('FAIL: '+', '.join(fail))

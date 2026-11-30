@@ -17,14 +17,8 @@
     <Compile Include="CatalogImportDraftTests.cs" />
     <Compile Include="CatalogReviewActionsTests.cs" />
     <Compile Include="../Source/CatalogEnrichmentNeeds.cs" Link="CatalogEnrichmentNeeds.cs" />
-    <Compile Include="../Source/CatalogQueueView.cs" Link="CatalogQueueView.cs" />
     <Compile Include="../Source/WorkspaceTaskClassifier.cs" Link="WorkspaceTaskClassifier.cs" />
     <Compile Include="WorkspaceTaskClassifierTests.cs" />
-    <Compile Include="../Source/CatalogStrictBatchFlow.cs" Link="CatalogStrictBatchFlow.cs" />
-    <Compile Include="../Source/CatalogManualReviewFlow.cs" Link="CatalogManualReviewFlow.cs" />
-    <Compile Include="CatalogManualReviewFlowTests.cs" />
-    <Compile Include="CatalogStrictBatchFlowTests.cs" />
-    <Compile Include="CatalogQueueViewTests.cs" />
     <Compile Include="CatalogEnrichmentNeedsTests.cs" />
     <Compile Include="../Source/CatalogCore.cs" Link="CatalogCore.cs" />
     <Compile Include="../Source/CatalogCandidateEvidence.cs" Link="CatalogCandidateEvidence.cs" />
@@ -51,10 +45,6 @@
     <Compile Include="MetadataPlanTests.cs" />
     <Compile Include="../Source/EnrichmentPlan.cs" Link="EnrichmentPlan.cs" />
     <Compile Include="../Source/EnrichmentJobPlan.cs" Link="EnrichmentJobPlan.cs" />
-    <Compile Include="../Source/CatalogBatchProgress.cs" Link="CatalogBatchProgress.cs" />
-    <Compile Include="../Source/CatalogBatchPolicy.cs" Link="CatalogBatchPolicy.cs" />
-    <Compile Include="CatalogBatchProgressTests.cs" />
-    <Compile Include="CatalogBatchPolicyTests.cs" />
     <Compile Include="EnrichmentJobPlanTests.cs" />
     <Compile Include="../Source/EnrichmentJournal.cs" Link="EnrichmentJournal.cs" />
     <Compile Include="../Source/CatalogMediaStagingJournal.cs" Link="CatalogMediaStagingJournal.cs" />
@@ -71,9 +61,9 @@
     <Compile Include="JournalReplayBenchmarkTests.cs" />
     <Compile Include="EnrichmentJournalReplayTests.cs" />
     <Compile Include="JournalFaultMatrixTests.cs" />
+    <Compile Include="../Source/ImportFailurePolicy.cs" Link="ImportFailurePolicy.cs" />
+    <Compile Include="Stage3ImportSafetyTests.cs" />
     <Compile Include="WorkspaceReviewHandoffTests.cs" />
-    <Compile Include="WorkspaceReviewPreparationTests.cs" />
-    <Compile Include="WorkspaceReturnStateTests.cs" />
     <Compile Include="WorkspaceScanSelectionTests.cs" />
     <Compile Include="WorkspaceRefreshPolicyTests.cs" />
     <Compile Include="WorkspaceIdentityReviewTests.cs" />
@@ -82,14 +72,18 @@
     <Compile Include="WorkspaceBatchReviewTests.cs" />
     <Compile Include="../Source/WorkspaceIdentityReview.cs" Link="WorkspaceIdentityReview.cs" />
     <Compile Include="../Source/WorkspaceLiveComparison.cs" Link="WorkspaceLiveComparison.cs" />
+    <Compile Include="../Source/WorkspaceReviewMatrix.cs" Link="WorkspaceReviewMatrix.cs" />
+    <Compile Include="WorkspaceReviewMatrixTests.cs" />
     <Compile Include="../Source/WorkspaceDraftPolicy.cs" Link="WorkspaceDraftPolicy.cs" />
+    <Compile Include="../Source/WorkspaceReviewState.cs" Link="WorkspaceReviewState.cs" />
     <Compile Include="../Source/WorkspaceBatchReview.cs" Link="WorkspaceBatchReview.cs" />
     <Compile Include="../Source/WorkspaceReviewContract.cs" Link="WorkspaceReviewContract.cs" />
     <Compile Include="../Source/WorkspaceRefreshPolicy.cs" Link="WorkspaceRefreshPolicy.cs" />
     <Compile Include="../Source/WorkspaceScanSelection.cs" Link="WorkspaceScanSelection.cs" />
-    <Compile Include="../Source/WorkspaceReturnState.cs" Link="WorkspaceReturnState.cs" />
-    <Compile Include="../Source/WorkspaceReviewPreparation.cs" Link="WorkspaceReviewPreparation.cs" />
     <Compile Include="../Source/WorkspaceReviewHandoff.cs" Link="WorkspaceReviewHandoff.cs" />
+    <Compile Include="Stage4PersistenceTests.cs" />
+    <Compile Include="../Source/WorkspaceCatalogLookup.cs" Link="WorkspaceCatalogLookup.cs" />
+    <Compile Include="Stage5IdentityAutomationTests.cs" />
     <Compile Include="NameRulesTests.cs" />
   </ItemGroup>
 </Project>

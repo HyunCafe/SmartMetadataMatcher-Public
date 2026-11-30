@@ -4,18 +4,20 @@
 These are source checks, not Windows compilation or a binary security audit.
 """
 from pathlib import Path
+from workspace_source import read_workspace
+state=(Path(__file__).resolve().parent.parent / "Source/WorkspaceReviewState.cs").read_text(encoding="utf-8-sig")
 root=Path(__file__).resolve().parents[1]
-ui=(root/'Source/LibraryWorkspacePreview.cs').read_text(encoding='utf-8-sig')
+ui=read_workspace(root)
 policy=(root/'Source/WorkspaceDraftPolicy.cs').read_text(encoding='utf-8-sig')
 tests=(root/'Tests/WorkspaceDraftPolicyTests.cs').read_text(encoding='utf-8-sig')
 checks={
- 'editor is an explicit user action': 'editDraftButton = ActionButton("Choose fields / custom text"' in ui,
+ 'editor is an explicit user action': 'editDraftButton = ActionButton("Customize metadata"' in ui,
  'no auto editor on selecting rows': 'private void EditFocusedDraft()' in ui,
- 'transient game keyed state': 'readonly Dictionary<Guid, WorkspaceDraftState> draftStates' in ui,
+ 'transient game keyed state': 'readonly Dictionary<Guid, WorkspaceDraftState> drafts' in state,
  'independent copy per edit': 'existing.Draft.Copy()' in ui,
  'exact Playnite preflight before dialog': 'before = CurrentIdentityInput(selected);' in ui,
  'cache identity preflight': ui.count('ConfirmUnchangedLookup(')>=4,
- 'live field check prerequisite': 'if (!LiveFieldPreviewMatches(selected)) return;' in ui,
+ 'live field check prerequisite': 'if (!LiveFieldPreviewMatches(selected))' in ui and 'CheckLiveFieldAvailability(()=>{' in ui and 'focused.GameId==id && LiveFieldPreviewMatches(focused)' in ui and 'WorkspaceDraftPolicy.CheckComparison(before, compared);' in ui,
  'dialog is modal for stable snapshot': 'dialog.ShowDialog() == true' in ui,
  'custom fields visible before IGDB selection': ui.index('var customTitle = new CheckBox', ui.index('private void EditFocusedDraft()')) < ui.index('foreach (var field in compared.Fields.Where', ui.index('private void EditFocusedDraft()')),
  'explicit editable limits': 'those values are not inline-editable' in ui and 'Custom title and description are editable below' in ui,
@@ -28,10 +30,10 @@ checks={
  'collision checks': 'WorkspaceDraftPolicy.Save(current, compared, draft, library)' in ui,
  'recheck Playnite after dialog': 'var current = CurrentIdentityInput(selected);' in ui,
  'recheck cache after dialog': 'ConfirmUnchangedLookup(current, selected.CachedCatalogId, selected.CachedCatalogName);' in ui,
- 'session-only clear': 'draftStates.Remove(selected.GameId);' in ui,
- 'invalid drafts are discarded': 'draftStates.Remove(row.GameId);' in ui,
+ 'session-only clear': 'reviewState.ForgetDraft(selected.GameId);' in ui,
+ 'invalid drafts are discarded': 'reviewState.ForgetDraft(row.GameId);' in ui,
  'field table reflects exclusions': 'WorkspaceDraftPolicy.ActionLabel(x,' in ui,
- 'cannot edit during scan/refresh': 'if (scanning || checkingLiveFields || table == null) return;' in ui,
+ 'cannot edit while operations are active': 'if (BusyForNavigation() || table == null) return;' in ui.split('private void EditFocusedDraft()',1)[1].split('CatalogInput before;',1)[0],
  'no import authorization claim': 'This session-only draft does NOT update' in ui,
  'no WPF Playnite writes': all(x not in ui for x in ['Database.Games.Update(', 'RunBatch(', 'new IgdbReadOnly(', '.SaveBatch(']),
  'state binds exact name/platform/id': 'Draft.Matches(live.Id, live.Name, live.Platform, id, title)' in policy,

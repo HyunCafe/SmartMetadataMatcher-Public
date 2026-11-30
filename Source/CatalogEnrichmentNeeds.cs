@@ -79,12 +79,6 @@ namespace SmartMetadataMatcher
             Count(mask);
             return IsSeriesOnly(mask)?1:0;
         }
-        internal static bool VisibleInMissingScope(int mask,int scope)
-        {
-            Count(mask);
-            return scope==0 || (scope==1 && !IsSeriesOnly(mask)) ||
-                (scope==2 && IsSeriesOnly(mask));
-        }
         internal static int PrimaryCount(int mask)
         {
             return Count(mask & ((int)CatalogMissingField.Description |

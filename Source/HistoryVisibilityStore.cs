@@ -65,6 +65,8 @@ namespace SmartMetadataMatcher
             var journalIds=new HashSet<Guid>(new EnrichmentJournal(dataPath)
                 .AllEntries().Select(x=>x.OperationId));
             if(ids.Any(id=>!journalIds.Contains(id)))
+                journalIds.UnionWith(new MetadataJournal(dataPath).AllEntries().Select(x=>x.OperationId));
+            if(ids.Any(id=>!journalIds.Contains(id)))
                 throw new InvalidOperationException("History changed. Reopen History before editing visibility.");
             var store=new HistoryVisibilityStore(dataPath);
             var before=store.Load();

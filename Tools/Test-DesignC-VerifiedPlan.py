@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Native verified field-by-field proposal, inherited safety and version checks."""
 from pathlib import Path
+from workspace_source import read_workspace
 import re
 r=Path(__file__).resolve().parent.parent
-ui=(r/'Source/LibraryWorkspacePreview.cs').read_text('utf-8-sig')
+ui=read_workspace(r)
 plan=(r/'Source/WorkspaceBatchReview.cs').read_text('utf-8-sig')
 tests=(r/'Tests/WorkspaceBatchReviewTests.cs').read_text('utf-8-sig')
 prior=(r/'Tools/Test-DesignC-PreflightGate.py').read_text('utf-8-sig')
@@ -16,28 +17,27 @@ def need(ok,msg):
  if not ok:raise AssertionError('v0.5.41 field review: '+msg)
 for x in (
  'var verifiedDetails = new Dictionary<Guid,List<WorkspaceVerifiedFieldRow>>();',
- 'WorkspaceBatchLivePreflight.DetailedPlanReady(plan, verifiedTargets,',
+ 'bool planReady = WorkspaceBatchLivePreflight.DetailedPlanReady(',
  'ShowVerifiedBatchDetails(dialog,plan,verifiedTargets,verifiedDetails)',
  'private void ShowVerifiedBatchDetails(Window owner,',
  'CurrentIdentityInput(items.Single(x=>x.GameId==row.GameId))',
  'ConfirmUnchangedLookup(game,target.IgdbId.ToString(',
  'WorkspaceBatchLivePreflight.EnsureCurrent(target,game,',
  'WorkspaceBatchLivePreflight.SameDraft(target.Draft,',
- 'var exactRows=new List<WorkspaceVerifiedFieldRow>();',
- 'WorkspaceDraftPolicy.ActionLabel(field,',
- 'verifiedDetails[entry.Item1.GameId]=exactRows;',
+ 'verifiedDetails[entry.Item1.GameId]=WorkspaceBatchLivePreflight.PrepareFieldRows(',
  'verifiedDetails.Remove(entry.Item1.GameId);',
  'verifiedDetails.Clear();',
- 'detailsButton.IsEnabled = continueButton.IsEnabled;',
- 'continueButton.IsEnabled = WorkspaceBatchLivePreflight.DetailedPlanReady(',
- 'AddColumn(grid, "After import", "TargetTitle", 180);',
- 'AddColumn(grid,"Current Playnite value","Current",245);',
- 'AddColumn(grid,"Proposed handling","PlannedAction",250);',
- 'Final approval independently rechecks the identity, current Playnite fields,',
- 'Classic is available as a fallback.',
+ 'detailsButton.IsEnabled = planReady;',
+ 'bool planReady = WorkspaceBatchLivePreflight.DetailedPlanReady(',
+ 'AddColumn(grid, "Title after import", "TargetTitle", 110,true);',
+ 'AddColumn(fields,"In Playnite","Current",112,true);',
+ 'AddColumn(fields,"After import","PlannedAction",124,true);',
+ 'frozen.EnsureCurrent(id=>',
+ 'detailsButton.Visibility = planReady && !readyForApproval ? Visibility.Visible : Visibility.Collapsed;',
 ):need(x in ui,'native UI: '+x)
 for x in (
  'internal sealed class WorkspaceVerifiedFieldRow',
+ 'WorkspaceDraftPolicy.ActionLabel(field,target.Draft)',
  'public string TargetTitle { get; set; }',
  'public string CurrentTitle { get; set; }',
  'internal static bool DetailedPlanReady(',

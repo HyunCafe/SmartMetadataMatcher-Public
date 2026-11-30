@@ -1,172 +1,167 @@
+<div align="center">
+
 # Smart Metadata Matcher
 
-**Match hard-to-identify PC and emulated games in Playnite.**
+**Intelligent metadata enrichment for Playnite libraries.**
 
-Compare IGDB candidates by title, platform, and edition. Review the matches and fill in missing artwork and descriptions in one batch.
+Resolve difficult game identities, fill missing metadata and artwork, and review many games in one workspace — without confusing platforms, editions or releases.
 
-**[Download the public beta][beta]** · [Quick start](#quick-start) · [Matching engine](#how-matching-works) · [Support](#support-and-project-status)
+![Development version](https://img.shields.io/badge/development-v0.5.115-00a6d6?style=flat-square) ![Playnite](https://img.shields.io/badge/Playnite-10%20Desktop-1768ac?style=flat-square) ![Stack](https://img.shields.io/badge/C%23-WPF%20%2F%20.NET%204.6.2-7855ad?style=flat-square) ![Status](https://img.shields.io/badge/status-development%20source-d6a34a?style=flat-square)
 
-`Playnite 10 Desktop` · `Windows` · `Twitch developer credentials required`
+[Download beta](#download-and-install) · [Workflow](#the-workflow) · [Interactive review](#interactive-multi-game-review) · [Matching engine](#matching-engine) · [Engineering](#engineering-and-validation) · [Build from source](#build-from-source)
 
-> **Release status (November 30, 2026):** **v0.5.17-beta.1** remains the downloadable public beta. This public branch contains **unreleased v0.5.70 Design C source**; its own native Playnite acceptance remains unverified. Newer **v0.5.115 private development** is illustrated in the [development showcase](#development-showcase) below. Neither v0.5.70 nor v0.5.115 is available as a public binary release.
+</div>
 
-![Smart Metadata Matcher 0.5.17 showing the candidate queue, proposed artwork and metadata, and update history.](Docs/readme/review-queue.png)
+> **Current public source: v0.5.115 · November 30, 2026.** This repository contains the latest audited development source, not a new binary release. The downloadable [v0.5.17-beta.1][beta] is older and does not include the interface below. Native review-first batch imports, cancellation, undo and interrupted-write recovery still require acceptance.
 
-*The v0.5.17 review queue shows candidate matches, proposed metadata, and update history. The selected entry was manually confirmed for review and still shows a platform warning.*
+![Native Playnite library workspace in v0.5.115, showing a selected 20-game scan and separate all-shown action](Docs/readme/development-v05115-scan.png)
 
-## Development showcase
+*Actual v0.5.115 runtime: standard row selection, direct selected-game and all-shown actions, optional review-first mode and progress feedback.*
 
-**Private development checkpoint: v0.5.115 (November 30, 2026).** The current direction is an intelligent, end-to-end enrichment workflow: automate safely supported work and reserve user decisions for genuine exceptions. The following is a development showcase, not a downloadable release or a claim that the public source contains these features.
+## Why this project exists
 
-![Multi-game metadata comparison grid, v0.5.111 design preview with sample data.](Docs/readme/design-v05111-game-details.png)
+Large PC and emulated-game libraries often contain abbreviated titles, ROM-list prefixes, regional releases, ports, compilations and incomplete catalog information. A similar name is not sufficient to establish that two records describe the same game. At the same time, requiring users to research every missing field individually defeats the purpose of automation.
 
-*Design preview using fictional sample data; the multi-game grid is implemented in the newer private build.*
+Smart Metadata Matcher is designed around a single authorized scan: resolve identities using available evidence, apply safely verified missing fields, and reserve human decisions for genuine exceptions. The goal is an intelligent library-management workflow rather than a sequence of administrative dialogs.
 
-| Development area | Current direction and progress |
+## The workflow
+
+| Step | What the extension does |
 | --- | --- |
-| **Intelligent identity resolution** | Compare title, platform, edition, release dates, alternate titles and store identity evidence; distinguish ambiguous matches, catalog limitations and incomplete checks. |
-| **Direct scan selection** | Select games with Ctrl/Shift, then scan the selected games or all games shown. An optional review-first mode separates inspection from applying changes. |
-| **Interactive multi-game review** | Compare proposed field changes in rows and columns, discover and rank identity candidates, confirm choices in batches, and inspect individual games when necessary. |
-| **Safe enrichment** | Keep existing values by default on automatic scans; use exact approved scope, a shared journaled writer, History and conditional undo/recovery safeguards. |
+| **Select** | Choose games with Ctrl/Shift selection, or scan all games in the current filtered view. Exact counts identify the intended scope. |
+| **Scan & apply** | With explicit scope and backup authorization, investigate identities and fill verified missing fields. Existing metadata and display titles stay intact in automatic mode. |
+| **Review first** | Optionally prepare the proposed changes for explicit approval instead of automatic metadata writes. |
+| **Resolve exceptions** | Inspect ranked candidate identities, request additional discovery and confirm chosen matches in batches. Unsupported or incomplete matches stay distinct from verified identities. |
+| **Review metadata** | Compare multiple games, inspect full field values, customize proposals and approve the exact eligible batch. |
+| **Finish** | See completed work and remaining exceptions, or open History for conditional undo and recovery information. |
 
-<p align="center">
-  <a href="Docs/readme/development-v05115-scan.png"><img src="Docs/readme/development-v05115-scan.png" width="100%" alt="Actual v0.5.115 runtime in Playnite with a 20-game selected scan in progress" /></a><br />
-  <sub>Native Playnite runtime: v0.5.115 direct selected-game scan.</sub>
-</p>
+## Interactive multi-game review
 
-<p align="center">
-  <a href="Docs/readme/development-v05113-matches.png"><img src="Docs/readme/development-v05113-matches.png" width="100%" alt="Actual v0.5.113 review grid with a ranked identity dropdown" /></a><br />
-  <sub>Native Playnite runtime: v0.5.113 inline identity recommendations.</sub>
-</p>
+![Native v0.5.113 review workspace showing ranked identity dropdowns, field columns and batch selection](Docs/readme/development-v05113-matches.png)
 
-<details>
-<summary><strong>Artwork and description comparison design</strong></summary>
+*Actual v0.5.113 runtime: evidence-ranked candidates appear directly in the multi-game grid. v0.5.114–115 subsequently simplified action visibility and scan selection.*
 
-![Artwork and description comparison, v0.5.111 design preview with sample data.](Docs/readme/design-v05111-artwork.png)
+The review matrix shows proposed metadata across many games simultaneously. Users can switch between game details and artwork/text, distinguish additions from retained or replaced values, and inspect individual games only when necessary.
 
-</details>
+<table>
+<tr>
+<td width="50%"><a href="Docs/readme/design-v05111-game-details.png"><img src="Docs/readme/design-v05111-game-details.png" alt="Game details comparison design preview" width="100%"></a><br><strong>Game details</strong><br><sub>Release dates, genres, developers, publishers and series.</sub></td>
+<td width="50%"><a href="Docs/readme/design-v05111-artwork.png"><img src="Docs/readme/design-v05111-artwork.png" alt="Artwork and description comparison design preview" width="100%"></a><br><strong>Artwork and text</strong><br><sub>Cover, background, icon and description changes.</sub></td>
+</tr>
+</table>
 
-### Validation so far
+*The paired images are v0.5.111 design previews with fictional sample data, not runtime screenshots or measured results. The native interface has since evolved.*
 
-- The v0.5.115 private candidate passed its native Windows build, offline C# suite, 52 source regression scripts and package-integrity checks.
-- Native testing used a real 1,367-game Playnite library. A 20-game selected-scope automatic scan completed with one recorded update, 11 no-change outcomes, seven catalog limits and one incomplete identity check. The imported metadata was inspected directly in Playnite.
-- Batch identity confirmation was observed in an earlier development build: ten identities were saved and required no further metadata import. This is not evidence of ten metadata writes.
-- Live review-first batch imports, conditional undo, cancellation and interrupted-write recovery still require acceptance. Matching coverage and platform-specific artwork remain areas for improvement. No comparative accuracy benchmark or public release claim is made.
+**Find & suggest** evaluates the selected games, reuses existing leads and performs targeted discovery where needed. Candidate recommendations remain separate from verified identity decisions and metadata approval. This supports efficient batch work without allowing a similarity score alone to authorize a write.
 
-The current public beta and public source are described below. Development continues privately until the newer workflow is ready for distribution.
+## Matching engine
 
-## What the matcher checks
+The resolver uses shared evidence rules instead of a list of hardcoded game fixes:
 
-| Case | What the code demonstrates |
+- Title and alternate-title normalization preserves meaningful sequel numbers, edition markers and release distinctions.
+- Platform compatibility, platform-specific release dates, catalog relationships, and independently available identity evidence help distinguish competing records.
+- Targeted searches, bounded additional pages and exact catalog ID checks help recover incomplete discoveries. Reciprocal Steam product links can corroborate qualifying PC identities.
+- Existing metadata can inform recommendations when it is independent evidence. Conflicting, incomplete or unverified evidence remains subject to review.
+- Metadata availability is evaluated separately from identity: a correct match may still have no useful missing fields to import.
+
+| Example | Why identity evidence matters |
 | --- | --- |
-| **Numbered sequels** | `Ys 1` can resolve to *Ys I* with a unique candidate on the correct platform. `Final Fantasy 4` and *Final Fantasy IV* normalize to the same title. *Mega Man X* stays distinct from *Mega Man 10*. |
-| **Same-title ports** | *Blade Dancer: Lineage of Light* has same-name catalog entries. The resolver can favor the dated PSP original when the competing record is a linked port without its own dated PSP release. A conflicting local year or a port with its own PSP date leaves the case for review. |
-| **Compilations and editions** | The full title *Ys I & II Chronicles* can match the standard PSP bundle even with a Premium Edition candidate present. An abbreviated bundle title stays out of automatic selection unless there is enough catalog evidence. |
-| **Ambiguous names** | `66 Sudoku` can refer to multiple GBA releases, including *Sudoku Fever* and *Sudoku Micro*. The automatic resolver leaves the entry for review. |
+| **Numbered sequels** | `Ys 1` and `Ys I` can represent the same game; `Mega Man X` and `Mega Man 10` must remain distinct. |
+| **Ports and editions** | Identical titles can describe different releases. Platform-specific dates and catalog relationships can distinguish them. |
+| **Ambiguous titles** | A numbered Sudoku entry may have multiple plausible records; the resolver must not guess from a name alone. |
 
-[Resolver tests](Tests/CatalogSmartResolverTests.cs) · [Generalization tests](Tests/UniversalMatchingTests.cs) · [Matching logic](Source/CatalogSmartResolver.cs)
-
-The source uses shared rules rather than game-specific overrides. [Audit and limits](Docs/UNIVERSAL_MATCHING_AUDIT.md) explain the changes, supported platforms, and cases that still require review.
-
-## Quick start
-
-The downloadable beta is an earlier build. The matching changes described here are in source and have not been released. Playnite 11 compatibility remains unverified.
-
-1. **Download the beta.** Get the `.pext` and `SHA256SUMS.txt` from the [release assets][beta].
-2. **Verify the checksum.** Run this in PowerShell from your download folder and compare the result with `SHA256SUMS.txt`.
-
-   ```powershell
-   Get-FileHash -Algorithm SHA256 -LiteralPath '.\SmartMetadataMatcher-0.5.17-beta.1.pext'
-   ```
-
-3. **Install and connect.** Open the `.pext` with Playnite and restart. Go to **Main menu → Extensions → Smart Metadata Matcher → Open Smart Metadata Matcher…**. Under **IGDB settings**, enter your own Twitch developer Client ID and Client Secret, run **Test Connection**, and save. See the [IGDB account setup guide][igdb].
-4. **Start with a few games.** Back up your Playnite library and extension data. Scan a small batch. Use **Apply verified matches** to gather qualifying results, then preview and approve the changes. Use **Review matches** for uncertain entries.
-
-## How matching works
-
-1. **Search without erasing identity.** Keep title numbers and edition markers. Potential list prefixes and platform tags produce search suggestions, not automatic match approval.
-2. **Find and compare candidates.** If the initial match is weak, try exact-title and platform-filtered prefix lookups. Compare IGDB platform IDs, edition markers, release types, available dates, and competing records.
-3. **Select the batch.** Gather fresh matches that meet the evidence rules. Leave ambiguous results for review and keep stale or unmatched entries out of automatic selection.
-
-[Title and platform logic](Source/CatalogCore.cs) · [Expanded resolver](Source/CatalogSmartResolver.cs) · [Strict batch selection](Source/CatalogStrictBatchFlow.cs)
-
-<details>
-<summary><strong>How this differs from Playnite’s built-in metadata download</strong></summary>
-
-Playnite supports automatic, bulk, and manual metadata downloads. Matcher adds a separate workflow for imperfect library titles. It runs targeted searches for weak matches, compares competing identities, and automatically gathers eligible games for batch approval. If the expanded lookup reaches its result cap, that resolver cannot promote the match.
-
-[Playnite metadata workflow][playnite] · [Official IGDB provider source][provider]
-
-</details>
-
-## What changes in your library
-
-| Route | What happens before changes |
-| --- | --- |
-| **Apply verified matches** | Matcher gathers eligible fresh matches and shows the proposed changes for approval. It rechecks each chosen IGDB identity before writing that game. |
-| **Fully reviewed bulk import** | After you confirm the selected identities, Matcher checks the entire reviewed selection against IGDB before the first write. |
-
-Imports can fill missing descriptions, covers, backgrounds, and icons. Existing values stay in place by default. Display-title changes are optional and previewed. ROM contents and launch paths stay intact.
-
-Cancellation stops between games. Completed changes remain applied, and supported changes can be undone per game when the recovery record and current fields allow it. Large-batch UI and interruption testing are still tracked in the [release criteria](Docs/RELEASE_GATE.md).
+[Resolver source](Source/CatalogSmartResolver.cs) · [Identity rules](Source/CatalogCore.cs) · [Resolver tests](Tests/CatalogSmartResolverTests.cs) · [Generalization tests](Tests/UniversalMatchingTests.cs)
 
 ## Engineering and validation
 
-- **Identity before enrichment:** compare candidate titles, platforms, editions and rivals before collecting eligible matches for approval.
-- **General rules, explicit counterexamples:** [generalization fixtures](Tests/UniversalMatchingTests.cs) exercise invariance across synthetic titles and platforms alongside cases that must remain in review. Assertion counts are not counts of independently verified games.
-- **Recovery evidence:** [journal fault fixtures](Tests/JournalFaultMatrixTests.cs) and [consistency checks](Tests/CatalogRecoveryConsistencyTests.cs) test failure handling with disposable files. They do not prove real Playnite process-crash recovery.
-- **Reproducible checks:** [Windows CI](https://github.com/HyunCafe/SmartMetadataMatcher-Public/actions/workflows/windows-ci.yml) builds the plugin, runs offline tests and verifies a candidate package. Check the result for the exact commit; CI artifacts are not approved releases.
+### Safety by design
 
-No controlled accuracy comparison against Playnite's provider has been published. See the [evaluation plan](Docs/EVALUATION.md) for how correctness and review coverage will be measured.
+- Automatic writes are missing-only, bounded to the authorized game set and use fresh identity checks. Existing values and display titles are preserved in this mode.
+- Reviewed imports freeze the selected games and proposed values, require backup acknowledgement and revalidate current data before writing. Explicitly approved title changes affect Playnite display titles only, not ROMs, launch paths or emulator configuration.
+- Automatic and reviewed imports share the same journaled writer, with staged media tracking, cancellation boundaries, conditional undo and recovery checks. These are implemented safeguards, not a claim that all failure modes have passed native acceptance.
 
-## Development
+```mermaid
+flowchart TD
+    A[Authorized game scope] --> B[Read-only catalog discovery]
+    B --> C[Identity and field evidence]
+    C --> D{Verified and authorized?}
+    D -->|Yes| E[Missing-only import or reviewed proposal]
+    D -->|No| F[Ranked choices or incomplete check]
+    F --> G[Explicit identity and field review]
+    G --> E
+    E --> H[Shared journaled writer]
+    H --> I[History and conditional recovery]
+```
 
-[Design C runtime acceptance](Docs/DESIGN_C_RUNTIME_ACCEPTANCE.md)
+[Architecture and trust boundaries](Docs/ARCHITECTURE.md) · [Privacy](PRIVACY.md) · [Security](SECURITY.md)
 
-[Architecture and safety boundaries](Docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [Release readiness](RELEASE_READINESS.md)
+### Evidence from development
 
-[Resolver fixtures](Tests/CatalogSmartResolverTests.cs) cover cases such as abbreviated sequels, competing compilations, and same-title games. [Recovery fixtures](Tests/CatalogRecoveryConsistencyTests.cs) cover consistency checks for interrupted operations.
+| Check | Latest verified status |
+| --- | --- |
+| Windows Release build | Passed on v0.5.115 candidate |
+| Offline C# tests and package integrity | Passed |
+| Full source regression gate | 52 scripts passed |
+| Native UI and selected scope | Observed: exactly 20 selected games processed |
+| Batch identity confirmation | Observed on v0.5.113: 10 identities saved; no useful import proposals for those games |
+| Automatic import and History | Observed on v0.5.115: one game updated; imported values and History visible |
+| Review-first batch import, cancellation, undo and interrupted-write recovery | Native acceptance remains pending |
 
 <details>
-<summary><strong>Build and test on Windows</strong></summary>
+<summary><strong>Actual selected-scope scan results</strong></summary>
 
-The extension targets .NET Framework 4.6.2 and references Playnite SDK 6.18.0. Use the .NET 10 SDK, PowerShell 7 and Python 3 on Windows.
+![Native v0.5.115 results: one update, 11 no changes, seven catalog limits, one incomplete](Docs/readme/development-v05115-results.png)
+
+</details>
+
+The selected 20-game runtime scan returned one update, 11 no-change results, seven catalog limits and one incomplete check. The results demonstrate scoped execution and an actual write, not a controlled matching-accuracy benchmark. The 41 outstanding attention cases before that scan were not automatically resolved by repeated discovery. Platform-specific artwork quality remains a known limitation. Full host-path performance verification is deferred. See the [evaluation plan and measured historical benchmarks](Docs/EVALUATION.md).
+
+[Runtime acceptance](Docs/DESIGN_C_RUNTIME_ACCEPTANCE.md) · [Release gate](Docs/RELEASE_GATE.md) · [Evaluation plan](Docs/EVALUATION.md) · [Changelog](CHANGELOG.md)
+
+## Build from source
+
+**Stack:** C#, WPF, .NET Framework 4.6.2, Playnite 10 SDK, IGDB/Twitch API, Python and PowerShell verification tools. Playnite 11 compatibility is not verified.
+
+The public repository contains the current application implementation, offline tests and source checks. Build an experimental candidate locally on Windows using Git, .NET 10 SDK, PowerShell 7 and Python 3:
 
 ```powershell
 pwsh -NoLogo -NoProfile -File .\Tools\Build-Candidate.ps1
 ```
 
-The script builds and tests before producing a local candidate `.pext`, checksums and source-commit record. See [contribution guidance](CONTRIBUTING.md) and the [release criteria](Docs/RELEASE_GATE.md). For public clones, use the supported Build-Candidate.ps1 entry point; internal-only preview utilities are not distributed.
+The supported build entry point runs the full source gate, compiles the plugin, runs offline C# tests and checks the resulting `.pext` against the compiled DLL and manifest. It produces candidate evidence under ignored `Releases/CI/`; no package is installed or published. The [Windows CI workflow](.github/workflows/windows-ci.yml) uses the same entry point. Check the result for the exact public commit. Private continuity data and machine-specific release scripts are not distributed; the generic preview and audit helpers remain for regression coverage.
 
-</details>
+[Contributor guide](CONTRIBUTING.md) · [CI runs](https://github.com/HyunCafe/SmartMetadataMatcher-Public/actions/workflows/windows-ci.yml) · [Release readiness](RELEASE_READINESS.md)
+
+## Download and install
+
+**[Download v0.5.17-beta.1][beta]** from GitHub Releases. The older beta has its own review interface and does not contain the development features shown above.
+
+1. Download the `.pext` and release checksums; verify the package SHA-256 against the release's `SHA256SUMS.txt`.
+2. Open the `.pext` with Playnite 10 Desktop and restart. Open **Main menu → Extensions → Smart Metadata Matcher**.
+3. In IGDB settings, enter your own Twitch developer Client ID and Client Secret, test the connection and save. See [IGDB account setup](https://api-docs.igdb.com/#account-creation).
+4. Back up both the Playnite library and extension data. Begin with a small reviewed batch. The beta uses **Apply verified matches** and **Review matches** rather than the newer direct-scan interface.
 
 <details>
-<summary><strong>Credentials, data and uninstalling</strong></summary>
+<summary>Older downloadable beta interface</summary>
 
-IGDB lookups use your Twitch credentials and send game lookup terms to IGDB. Credentials are stored locally with Windows account encryption. See [Privacy](PRIVACY.md) for the network endpoints, local data and what diagnostic exports can contain.
-
-To disable or uninstall the extension, open **Main menu → Add-ons → Installed**, then select **Smart Metadata Matcher**. Keep your extension data and backup if you may need the recovery history.
+![Released beta review queue](Docs/readme/review-queue.png)
 
 </details>
 
 ## Roadmap
 
-1. Validate and publish a beta containing the title-independent matching revision.
-2. Evaluate a broader, independently reviewed set of library titles, including false positives and deferred matches.
-3. Complete host recovery/update checks and prepare Playnite submission when intake is available; test Playnite 11 separately.
+Complete representative review-first batch acceptance and conditional undo; validate cancellation and deliberate interruption recovery on a disposable profile; then investigate remaining identity and artwork limitations using per-game evidence. Recovery acceptance remains a release blocker. Publish a new beta only after the release gates pass.
 
-## Support and project status
+---
 
-- **Report a bug.** Include your Playnite version, extension version and steps to reproduce. Redact credentials, local paths and private library details. [Open an issue][issues]
-- **See what changed.** Read the [beta release notes][beta] and the [source changelog](CHANGELOG.md).
-- **Follow Playnite distribution.** The [add-on](Manifests/addon-database.yaml) and [installer](Manifests/installer.yaml) manifests are drafts for future submission. See the [official add-on database](https://github.com/JosefNemec/PlayniteAddonDatabase) for intake status.
+## How I build with AI
 
-[Privacy](PRIVACY.md) · [Security](SECURITY.md) · [MIT License](LICENSE)
+I started Smart Metadata Matcher to solve a problem in my own game library. I direct the product vision, requirements, system design, trade-offs and acceptance testing, and use AI as an implementation and research partner. I work iteratively: examine real behavior, challenge assumptions, test general rules against counterexamples, review changes independently, and verify the exact candidate before integration. The interface evolved through real Playnite testing, not just mockups.
 
-Maintained by **HyunCafe**, with AI assistance in development. The maintainer directs requirements, evaluates behavior and is responsible for reviewing and releasing changes.
+AI-assisted development is part of the project's engineering process, not a claim that every line was written manually or that the implementation is fully validated. I remain responsible for review, testing and release decisions.
+
+Maintained by **HyunCafe**.
+
+[Contributing](CONTRIBUTING.md) · [MIT License](LICENSE) · [Public beta][beta] · [Report an issue](https://github.com/HyunCafe/SmartMetadataMatcher-Public/issues)
 
 [beta]: https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.17-beta.1
-[issues]: https://github.com/HyunCafe/SmartMetadataMatcher-Public/issues
-[igdb]: https://api-docs.igdb.com/#account-creation
-[playnite]: https://api.playnite.link/docs/manual/library/games/metadata.html
-[provider]: https://github.com/JosefNemec/PlayniteExtensions/blob/master/source/Metadata/IGDBMetadata/IgdbLazyMetadataProvider.cs#L1839

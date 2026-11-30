@@ -11,7 +11,7 @@ namespace SmartMetadataMatcher
         internal string GameName, Platform, CandidateId, CandidateTitle, MatchStatus;
         internal int MissingMask, MissingCount, LocalReleaseYear;
         internal bool Marked, Saved, Confirmed, Completed, Ignored;
-        // True only for fresh, session-local CatalogCore.CanAutoPlan evidence.
+        // True only for current, bound CatalogCore.CanAutoPlan evidence.
         internal bool StrictEvidence;
         internal WorkspaceDraftState DraftState;
     }
@@ -40,6 +40,7 @@ namespace SmartMetadataMatcher
         public string Game { get; set; }
         public string Platform { get; set; }
         public string IgdbId { get; set; }
+        public string GameIdentity { get { return Game + "  ·  " + Platform + "  ·  IGDB ID " + IgdbId; } }
         public string Field { get; set; }
         public string Current { get; set; }
         public string Igdb { get; set; }
@@ -54,6 +55,9 @@ namespace SmartMetadataMatcher
         internal string GameName, Platform, CatalogTitle;
         internal long IgdbId;
         internal int MissingMask, LocalReleaseYear;
+        internal CatalogGame Exact;
+        internal FreshStrictEvidence Proof;
+        internal string CacheTimestamp;
         internal CatalogImportDraft Draft;
     }
 
@@ -127,6 +131,24 @@ namespace SmartMetadataMatcher
                 first.Release == second.Release && first.Genres == second.Genres &&
                 first.Developers == second.Developers && first.Publishers == second.Publishers &&
                 first.Series == second.Series;
+        }
+
+        internal static List<WorkspaceVerifiedFieldRow> PrepareFieldRows(WorkspaceBatchReviewRow row,
+            WorkspaceLiveBatchTarget target, WorkspaceLiveComparisonResult compared)
+        {
+            var id=target.IgdbId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var result=new List<WorkspaceVerifiedFieldRow> {
+                new WorkspaceVerifiedFieldRow {GameId=target.GameId,Game=target.GameName,Platform=target.Platform,
+                    IgdbId=id,Field="Display title",Current=target.GameName,Igdb=target.CatalogTitle,PlannedAction=row.TargetTitle}
+            };
+            result.AddRange(compared.Fields.Where(field=>field.Field!="Display title").Select(field=>
+                new WorkspaceVerifiedFieldRow {GameId=target.GameId,Game=target.GameName,Platform=target.Platform,
+                    IgdbId=id,Field=field.Field,Current=field.Current,Igdb=field.PossibleAction,
+                    PlannedAction=WorkspaceDraftPolicy.ActionLabel(field,target.Draft)}));
+            row.AvailableFields=String.Join(", ",compared.Fields.Where(field=>field.MayAdd &&
+                (target.Draft==null || WorkspaceDraftPolicy.Included(target.Draft,field.Field))).Select(field=>field.Field));
+            row.LiveCheck="Fields checked · not approved";
+            return result;
         }
         internal static WorkspaceLiveBatchTarget Capture(CatalogInput game,long catalogId,
             string catalogTitle,CatalogImportDraft draft)
@@ -242,7 +264,7 @@ namespace SmartMetadataMatcher
                 }
                 string draftNote = staleDraft ? "Stale draft — recheck exact fields" :
                     draft == null ? "Default missing-field additions" :
-                    "Staged draft — transferred for Classic final review";
+                    "Draft ready for review";
                 bool eligible = decision.ReadyForPreflight && titleValid && !staleDraft;
                 output.Add(new WorkspaceBatchReviewRow {
                     GameId=current.GameId, Game=current.GameName,Platform=current.Platform,

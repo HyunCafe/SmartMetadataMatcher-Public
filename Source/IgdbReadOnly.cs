@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -27,6 +29,14 @@ namespace SmartMetadataMatcher
     internal sealed class IgdbAlias
     {
         [DataMember(Name="name")] public string Name { get; set; }
+        [DataMember(Name="game")] public long GameId { get; set; }
+    }
+    [DataContract]
+    internal sealed class IgdbExternalGame
+    {
+        [DataMember(Name="game")] public long GameId { get; set; }
+        [DataMember(Name="external_game_source")] public long SourceId { get; set; }
+        [DataMember(Name="uid")] public string Uid { get; set; }
     }
     [DataContract]
     internal sealed class IgdbMedia
@@ -49,6 +59,7 @@ namespace SmartMetadataMatcher
     internal sealed class IgdbRelease
     {
         [DataMember(Name="date")] public long? Date { get; set; }
+        [DataMember(Name="y")] public int? Year { get; set; }
         [DataMember(Name="platform")] public IgdbPlatform Platform { get; set; }
     }
     [DataContract]
@@ -60,6 +71,8 @@ namespace SmartMetadataMatcher
         [DataMember(Name="summary")] public string Summary { get; set; }
         [DataMember(Name="platforms")] public List<IgdbPlatform> Platforms { get; set; }
         [DataMember(Name="alternative_names")] public List<IgdbAlias> Aliases { get; set; }
+        [DataMember(Name="bundles")] public List<long> BundleIds { get; set; }
+        [DataMember(Name="external_games")] public List<IgdbExternalGame> ExternalGames { get; set; }
         [DataMember(Name="cover")] public IgdbMedia Cover { get; set; }
         [DataMember(Name="screenshots")] public List<IgdbMedia> Screenshots { get; set; }
         [DataMember(Name="genres")] public List<IgdbNamed> Genres { get; set; }
@@ -86,6 +99,7 @@ namespace SmartMetadataMatcher
         {
             path = Path.Combine(pluginDataDir, "igdb-oauth-user.dpapi");
         }
+        internal bool HasSavedCredentials { get { return File.Exists(path); } }
         internal CatalogCredentialData Load()
         {
             try
@@ -165,12 +179,27 @@ namespace SmartMetadataMatcher
         private readonly HttpClient http;
         private readonly string clientId;
         private readonly string secret;
+        internal int DiscoveryRequests, ExactRequests, OAuthRequests, MediaRequests;
+        internal int DiscoveryCacheHits, ReusedRivalDetails;
+        internal long MediaMilliseconds, CommitMilliseconds;
         private string token;
+        private readonly Stopwatch clock = Stopwatch.StartNew();
+        private long nextGameRequest;
+        private const int RequestSpacingMilliseconds = 310;
+        private const int MaximumRetryDelayMilliseconds = 30000;
+        private const int MaximumResponseBytes = 8 * 1024 * 1024;
         // In-memory cache for this scan batch only; never persists user library titles.
+        private const int LookupCacheCapacity = 64;
+        private readonly Queue<string> cacheOrder = new Queue<string>();
         private readonly Dictionary<string,List<CatalogGame>> cache =
             new Dictionary<string,List<CatalogGame>>(StringComparer.Ordinal);
         internal IgdbReadOnly(string id, string secretValue)
-            : this(id,secretValue,new HttpClientHandler()) { }
+            : this(id,secretValue,CreateEndpointHandler()) { }
+        internal static HttpClientHandler CreateEndpointHandler()
+        {
+            // Keep authenticated requests and artwork reads on the intended endpoints.
+            return new HttpClientHandler { AllowAutoRedirect=false, UseCookies=false };
+        }
         // Injected only for offline HTTP tests; production uses HttpClientHandler.
         internal IgdbReadOnly(string id,string secretValue,HttpMessageHandler handler)
         {
@@ -181,13 +210,124 @@ namespace SmartMetadataMatcher
             if(handler==null)throw new ArgumentNullException("handler");
             http = new HttpClient(handler);
             http.Timeout = TimeSpan.FromSeconds(25);
+            http.MaxResponseContentBufferSize = MaximumResponseBytes;
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         }
-        private static T Parse<T>(string json)
+        private void Remember(string key, List<CatalogGame> result)
         {
-            using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(json)))
-                return (T)new DataContractJsonSerializer(typeof(T)).ReadObject(ms);
+            if (cache.Count == LookupCacheCapacity)
+                cache.Remove(cacheOrder.Dequeue());
+            cache.Add(key, result);
+            cacheOrder.Enqueue(key);
         }
+
+        private sealed class GamesRequestException : InvalidOperationException
+        {
+            internal readonly int Status;
+            internal GamesRequestException(string endpoint,int status)
+                : base("IGDB /" + endpoint + " returned HTTP " + status.ToString(CultureInfo.InvariantCulture) + ".")
+            { Status = status; }
+        }
+
+        // Classify only known provider/read failures, never an arbitrary application fault.
+        internal static bool IsProviderReadFailure(Exception error)
+        {
+            return error is GamesRequestException || error is IgdbAuthenticationException ||
+                error is TimeoutException || error is HttpRequestException || error is WebException ||
+                error is SerializationException || error is InvalidDataException || error is IOException;
+        }
+
+        internal static string ReadFailureDescription(Exception error)
+        {
+            if (error is GamesRequestException || error is IgdbAuthenticationException || error is TimeoutException)
+                return error.Message;
+            if (error is SerializationException || error is InvalidDataException)
+                return "IGDB returned incomplete or invalid data.";
+            return "The provider connection did not complete.";
+        }
+
+        private static T Parse<T>(HttpContent content)
+        {
+            using (var stream = content.ReadAsStreamAsync().GetAwaiter().GetResult())
+                return (T)new DataContractJsonSerializer(typeof(T)).ReadObject(stream);
+        }
+
+        private HttpResponseMessage Send(HttpRequestMessage request, CancellationToken token)
+        {
+            try { return http.SendAsync(request, token).GetAwaiter().GetResult(); }
+            catch (OperationCanceledException)
+            {
+                token.ThrowIfCancellationRequested();
+                throw new TimeoutException("The Twitch/IGDB request timed out. Check network access and try again.");
+            }
+        }
+
+        private static void Wait(long milliseconds, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (milliseconds > 0 && token.WaitHandle.WaitOne((int)milliseconds))
+                token.ThrowIfCancellationRequested();
+        }
+
+        private static long RetryDelay(HttpResponseMessage response, int attempt)
+        {
+            var header = response.Headers.RetryAfter;
+            if (header == null) return 800 * attempt;
+            var delay = header.Delta ?? (header.Date.GetValueOrDefault() - DateTimeOffset.UtcNow);
+            return (long)Math.Max(800 * attempt, Math.Ceiling(delay.TotalMilliseconds));
+        }
+
+        private List<IgdbRecord> QueryGames(string query, CancellationToken ct, int attempts = 3)
+        {
+            return QueryCatalog<IgdbRecord>("games",query,ct,attempts);
+        }
+
+        // Only fixed IGDB endpoints call this helper. They share authentication,
+        // pacing, response bounds and cancellation with ordinary title queries.
+        private List<T> QueryCatalog<T>(string endpoint,string query,CancellationToken ct,int attempts=3)
+        {
+            bool refreshed = false;
+            for (int attempt = 1; ; attempt++)
+            {
+                ct.ThrowIfCancellationRequested();
+                Authenticate(ct);
+                Wait(nextGameRequest - clock.ElapsedMilliseconds, ct);
+                long delay;
+                using (var message = new HttpRequestMessage(HttpMethod.Post, "https://api.igdb.com/v4/"+endpoint))
+                {
+                    message.Headers.Add("Client-ID", clientId);
+                    message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+                    message.Content = new StringContent(query, Encoding.UTF8, "text/plain");
+                    nextGameRequest = clock.ElapsedMilliseconds + RequestSpacingMilliseconds;
+                    if (query.StartsWith(ExactFields+"; where id =",StringComparison.Ordinal)) ExactRequests++;
+                    else DiscoveryRequests++;
+                    using (var response = Send(message, ct))
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (response.IsSuccessStatusCode)
+                        {
+                            var records = Parse<List<T>>(response.Content);
+                            ct.ThrowIfCancellationRequested();
+                            if (records == null) throw new InvalidDataException("IGDB returned no result list.");
+                            return records;
+                        }
+                        int status = (int)response.StatusCode;
+                        if (status == 401 && !refreshed && attempt < attempts)
+                        {
+                            refreshed = true;
+                            token = null;
+                            continue;
+                        }
+                        if (attempt >= attempts || (status != 429 && status != 502 && status != 503 && status != 504))
+                            throw new GamesRequestException(endpoint,status);
+                        delay = RetryDelay(response, attempt);
+                        if (delay > MaximumRetryDelayMilliseconds) throw new GamesRequestException(endpoint,status);
+                    }
+                }
+                Wait(delay, ct);
+            }
+        }
+
         private void Authenticate(CancellationToken ct)
         {
             if (!String.IsNullOrEmpty(token)) return;
@@ -196,15 +336,19 @@ namespace SmartMetadataMatcher
                 new KeyValuePair<string,string>("client_secret",secret),
                 new KeyValuePair<string,string>("grant_type","client_credentials")
             };
-            using (var body = new FormUrlEncodedContent(fields))
-            using (var response = http.PostAsync("https://id.twitch.tv/oauth2/token", body, ct).GetAwaiter().GetResult())
+            using (var request = new HttpRequestMessage(HttpMethod.Post, "https://id.twitch.tv/oauth2/token"))
             {
-                if (!response.IsSuccessStatusCode)
-                    throw new IgdbAuthenticationException((int)response.StatusCode);
-                var auth = Parse<IgdbAuth>(response.Content.ReadAsStringAsync().GetAwaiter().GetResult());
-                if (auth == null || String.IsNullOrWhiteSpace(auth.Token))
-                    throw new InvalidOperationException("Twitch returned no usable access token.");
-                token = auth.Token;
+                request.Content = new FormUrlEncodedContent(fields);
+                OAuthRequests++;
+                using (var response = Send(request, ct))
+                {
+                    if (!response.IsSuccessStatusCode)
+                        throw new IgdbAuthenticationException((int)response.StatusCode);
+                    var auth = Parse<IgdbAuth>(response.Content);
+                    if (auth == null || String.IsNullOrWhiteSpace(auth.Token))
+                        throw new InvalidDataException("Twitch returned no usable access token.");
+                    token = auth.Token;
+                }
             }
         }
         // Test a credential pair in memory. Never save it, log it or touch Playnite.
@@ -213,34 +357,15 @@ namespace SmartMetadataMatcher
         {
             try
             {
-                ct.ThrowIfCancellationRequested();
-                Authenticate(ct);
-                ct.ThrowIfCancellationRequested();
-                using(var message=new HttpRequestMessage(HttpMethod.Post,"https://api.igdb.com/v4/games"))
-                {
-                    message.Headers.Add("Client-ID",clientId);
-                    message.Headers.Authorization=
-                        new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",token);
-                    message.Content=new StringContent("fields id; limit 1;",Encoding.UTF8,"text/plain");
-                    using(var response=http.SendAsync(message,ct).GetAwaiter().GetResult())
-                    {
-                        if(!response.IsSuccessStatusCode)
-                            return IgdbConnectionResult.FromHttp((int)response.StatusCode,false);
-                        var records=Parse<List<IgdbRecord>>(
-                            response.Content.ReadAsStringAsync().GetAwaiter().GetResult());
-                        if(records==null)return IgdbConnectionResult.BadResponse();
-                        ct.ThrowIfCancellationRequested();
-                        return IgdbConnectionResult.Success();
-                    }
-                }
+                QueryGames("fields id; limit 1;", ct, attempts: 1);
+                return IgdbConnectionResult.Success();
             }
+            catch(GamesRequestException ex)
+            { return IgdbConnectionResult.FromHttp(ex.Status,false); }
             catch(IgdbAuthenticationException ex)
             { return IgdbConnectionResult.FromHttp(ex.HttpStatus,true); }
-            catch(OperationCanceledException)
-            {
-                if(ct.IsCancellationRequested)throw;
-                return IgdbConnectionResult.Timeout();
-            }
+            catch(OperationCanceledException) { throw; }
+            catch(TimeoutException) { return IgdbConnectionResult.Timeout(); }
             catch(HttpRequestException)
             { return IgdbConnectionResult.Network(); }
             catch(WebException)
@@ -248,6 +373,8 @@ namespace SmartMetadataMatcher
             catch(SerializationException)
             { return IgdbConnectionResult.BadResponse(); }
             catch(InvalidOperationException)
+            { return IgdbConnectionResult.BadResponse(); }
+            catch(InvalidDataException)
             { return IgdbConnectionResult.BadResponse(); }
             catch(IOException)
             { return IgdbConnectionResult.Network(); }
@@ -261,304 +388,266 @@ namespace SmartMetadataMatcher
             try { return new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddSeconds(seconds.Value).Year; }
             catch (ArgumentOutOfRangeException) { return 0; }
         }
-        // Use the known-good /games endpoint. Each bounded variant is a separate query;
-        // the 300ms pacing keeps total request traffic below IGDB's 4 requests/second limit.
-        // An empty result means zero verified results, never silent authentication failure.
+
+        private static int PlatformReleaseYear(IgdbRelease release)
+        {
+            if (release==null) return 0;
+            int datedYear=ReleaseYear(release.Date);
+            int year=release.Year ?? datedYear;
+            return year>=1970 && year<=DateTime.UtcNow.Year+5 &&
+                (release.Date.GetValueOrDefault()==0 || datedYear==year) ? year : 0;
+        }
+        // Reuse individual discovery queries across overlapping variant sets.
+        // Imported identities always take the separate fresh exact-ID path.
+        private List<CatalogGame> Lookup(string query, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (String.IsNullOrEmpty(query)) return new List<CatalogGame>();
+            List<CatalogGame> cached;
+            if (cache.TryGetValue(query, out cached)) { DiscoveryCacheHits++; return cached; }
+            var raw = QueryGames(query, ct);
+            if (raw.Any(x => x == null || x.Id <= 0 || String.IsNullOrWhiteSpace(x.Name)) ||
+                raw.Select(x => x.Id).Distinct().Count() != raw.Count)
+                throw new InvalidDataException("Incomplete or duplicate IGDB discovery record.");
+            var results = raw.Select(MapGame).ToList();
+            Remember(query, results);
+            return results;
+        }
+
+        internal bool DiscoveryTruncated { get { return truncatedDiscovery.Count>0; } }
+        private readonly List<string> truncatedDiscovery = new List<string>();
+
+        // Retry only saturated search variants, on the known target platform.
+        // This is discovery, not a new identity or permission to write.
+        internal bool RecoverTruncatedDiscovery(long[] platforms,List<CatalogGame> found,CancellationToken ct)
+        {
+            var filter=CatalogCore.PlatformFilter(platforms);
+            if(filter.Length==0)return false;
+            bool complete=true;
+            foreach(var query in truncatedDiscovery)
+            {
+                const string limit="; limit 40;";
+                if(!query.EndsWith(limit,StringComparison.Ordinal))return false;
+                var scoped=query.Substring(0,query.Length-limit.Length)+
+                    "; where platforms = "+filter+limit;
+                var records=Lookup(scoped,ct);
+                found.AddRange(records);
+                complete &= ConsistentScope(records,platforms);
+                if (records.Count<40) continue;
+                if (records.Count>40) {complete=false;continue;}
+                // A broad relevance cap is common for short and shared names.
+                // Check one more page of the narrower query before giving up.
+                var next=Lookup(scoped+" offset 40;",ct);
+                found.AddRange(next);
+                var seen=new HashSet<long>(records.Select(g=>g.Id));
+                complete &= next.Count<40 && ConsistentScope(next,platforms) && next.All(g=>seen.Add(g.Id));
+            }
+            return complete;
+        }
+
+        private static bool ConsistentScope(IEnumerable<CatalogGame> rows,long[] targets)
+        {
+            return rows.All(g=>g.PlatformIds==null || g.PlatformIds.Count==0 ||
+                CatalogCore.CoversPlatforms(g.PlatformIds,targets));
+        }
+
         internal List<CatalogGame> SearchVariants(IEnumerable<string> titleVariants, CancellationToken ct)
         {
-            var queries=(titleVariants ?? Enumerable.Empty<string>())
-                .Select(CatalogCore.BuildSingleQueryBody)
-                .Where(q=>!String.IsNullOrWhiteSpace(q))
-                .Distinct(StringComparer.Ordinal)
-                .Take(4).ToList();
-            if (queries.Count==0) return new List<CatalogGame>();
-            var key=String.Join("\n",queries);
-            List<CatalogGame> cached;
-            if (cache.TryGetValue(key,out cached)) return cached;
-            Authenticate(ct);
-            var combined=new Dictionary<long,CatalogGame>();
+            ct.ThrowIfCancellationRequested();
+            var queries = (titleVariants ?? Enumerable.Empty<string>()).Select(CatalogCore.BuildSingleQueryBody)
+                .Where(q => !String.IsNullOrWhiteSpace(q)).Distinct(StringComparer.Ordinal).Take(4);
+            truncatedDiscovery.Clear();
+            var found=new List<CatalogGame>();
             foreach(var query in queries)
             {
-                ct.ThrowIfCancellationRequested();
-                for(int attempt=0;attempt<3;attempt++)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    using(var message=new HttpRequestMessage(HttpMethod.Post,"https://api.igdb.com/v4/games"))
-                    {
-                        message.Headers.Add("Client-ID",clientId);
-                        message.Headers.Authorization=new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",token);
-                        message.Content=new StringContent(query,Encoding.UTF8,"text/plain");
-                        using(var response=http.SendAsync(message,ct).GetAwaiter().GetResult())
-                        {
-                            int status=(int)response.StatusCode;
-                            bool retry=status==429 || status==502 || status==503 || status==504;
-                            if(retry && attempt<2)
-                            {
-                                if(ct.WaitHandle.WaitOne(800*(attempt+1))) ct.ThrowIfCancellationRequested();
-                                continue;
-                            }
-                            if(!response.IsSuccessStatusCode)
-                                throw new InvalidOperationException("IGDB /games returned HTTP "+status+". Scan stopped; no Playnite data changed.");
-                            var json=response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-                            var received=Parse<List<IgdbRecord>>(json) ?? new List<IgdbRecord>();
-                            foreach(var x in received.Where(x=>x!=null && x.Id>0))
-                            {
-                                if(combined.ContainsKey(x.Id)) continue;
-                                combined.Add(x.Id,new CatalogGame {
-                                    Id=x.Id,Name=x.Name,Summary=x.Summary,
-                                    GameTypeId=x.GameTypeId,VersionParentId=x.VersionParentId,
-                                    ParentGameId=x.ParentGameId,VersionTitle=x.VersionTitle,
-                                    RatingCount=x.TotalRatingCount.GetValueOrDefault(),
-                                    FirstReleaseYear=ReleaseYear(x.FirstReleaseDate),
-                                    Platforms=(x.Platforms ?? new List<IgdbPlatform>()).Where(p=>p!=null).Select(p=>p.Name).ToList(),
-                                    PlatformIds=(x.Platforms ?? new List<IgdbPlatform>()).Where(p=>p!=null).Select(p=>p.Id).ToList(),
-                                    Aliases=(x.Aliases ?? new List<IgdbAlias>()).Where(a=>a!=null).Select(a=>a.Name).ToList(),
-                                    ReleaseDates=(x.ReleaseDates??new List<IgdbRelease>()).Where(r=>r!=null)
-                                        .Select(r=>new CatalogRelease{PlatformId=r.Platform==null?0:r.Platform.Id,Year=ReleaseYear(r.Date)}).ToList(),
-                                    CoverImageId=x.Cover==null?"":x.Cover.ImageId,
-                                    ScreenshotImageId=x.Screenshots==null || x.Screenshots.Count==0 || x.Screenshots[0]==null
-                                        ? "":x.Screenshots[0].ImageId
-                                });
-                            }
-                            break;
-                        }
-                    }
-                }
-                // Also pace queries from the same game; the UI already delays between games.
-                if(ct.WaitHandle.WaitOne(310)) ct.ThrowIfCancellationRequested();
+                var records=Lookup(query,ct);
+                if(records.Count>=40) truncatedDiscovery.Add(query);
+                found.AddRange(records);
             }
-            var result=combined.Values.ToList();
-            cache[key]=result;
-            return result;
-        }
-        // Read-only follow-up for a small set of competing IDs. Uses a fixed
-        // query with numeric IDs only. No scan result can become write-eligible
-        // through this method; the existing strict preflight remains unchanged.
-        internal List<CatalogGame> InspectCandidateIds(IEnumerable<long> ids,CancellationToken ct)
-        {
-            var selected=(ids??Enumerable.Empty<long>()).Distinct().ToList();
-            if(selected.Count==0)return new List<CatalogGame>();
-            if(selected.Count>CatalogCandidateEvidence.MaxIds || selected.Any(id=>id<=0))
-                throw new ArgumentException("Out-of-bounds IGDB candidate investigation");
-            ct.ThrowIfCancellationRequested();
-            var key="evidence:"+String.Join(",",selected.OrderBy(x=>x));
-            List<CatalogGame> saved;
-            if(cache.TryGetValue(key,out saved))return saved;
-            Authenticate(ct);
-            var query="fields id,name,platforms.id,platforms.name,game_type,version_parent,"+
-                "parent_game,version_title,release_dates.date,release_dates.platform.id; where id = ("+
-                String.Join(",",selected.Select(x=>x.ToString(System.Globalization.CultureInfo.InvariantCulture)))+
-                "); limit "+CatalogCandidateEvidence.MaxIds+";";
-            for(int attempt=0;attempt<3;attempt++)
-            {
-                ct.ThrowIfCancellationRequested();
-                using(var message=new HttpRequestMessage(HttpMethod.Post,"https://api.igdb.com/v4/games"))
-                {
-                    message.Headers.Add("Client-ID",clientId);
-                    message.Headers.Authorization=new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",token);
-                    message.Content=new StringContent(query,Encoding.UTF8,"text/plain");
-                    using(var response=http.SendAsync(message,ct).GetAwaiter().GetResult())
-                    {
-                        int status=(int)response.StatusCode;
-                        if((status==429 || status==502 || status==503 || status==504) && attempt<2)
-                        {
-                            if(ct.WaitHandle.WaitOne(800*(attempt+1)))ct.ThrowIfCancellationRequested();
-                            continue;
-                        }
-                        if(!response.IsSuccessStatusCode)
-                            throw new InvalidOperationException("IGDB read-only candidate probe failed (HTTP "+status+").");
-                        var received=Parse<List<IgdbRecord>>(
-                            response.Content.ReadAsStringAsync().GetAwaiter().GetResult()) ?? new List<IgdbRecord>();
-                        var allow=new HashSet<long>(selected);
-                        var result=received.Where(x=>x!=null && allow.Contains(x.Id))
-                            .GroupBy(x=>x.Id).Select(g=>g.First()).Select(x=>new CatalogGame {
-                                Id=x.Id,Name=x.Name,GameTypeId=x.GameTypeId,
-                                VersionParentId=x.VersionParentId,ParentGameId=x.ParentGameId,
-                                VersionTitle=x.VersionTitle,RatingCount=x.TotalRatingCount.GetValueOrDefault(),
-                                PlatformIds=(x.Platforms??new List<IgdbPlatform>()).Where(p=>p!=null).Select(p=>p.Id).ToList(),
-                                Platforms=(x.Platforms??new List<IgdbPlatform>()).Where(p=>p!=null).Select(p=>p.Name).ToList(),
-                                ReleaseDates=(x.ReleaseDates??new List<IgdbRelease>()).Where(r=>r!=null)
-                                    .Select(r=>new CatalogRelease { PlatformId=r.Platform==null?0:r.Platform.Id,
-                                        Year=ReleaseYear(r.Date) }).ToList()
-                            }).ToList();
-                        cache[key]=result;
-                        if(ct.WaitHandle.WaitOne(310))ct.ThrowIfCancellationRequested();
-                        return result;
-                    }
-                }
-            }
-            throw new InvalidOperationException("IGDB read-only candidate probe failed.");
+            return found; // Preserve representations for the resolver to check before merging.
         }
 
-        // Read-only exact-name discovery fallback. Unlike IGDB's broad search,
-        // case-insensitive name filtering can find an exact short/common title
-        // buried behind dozens of unrelated fuzzy results (e.g. THE FINALS).
-        // A returned identity is STILL subject to normal edition/platform review.
+        internal List<CatalogGame> InspectCandidateIds(IEnumerable<long> ids, CancellationToken ct, bool forDecision=false)
+        {
+            var selected = (ids ?? Enumerable.Empty<long>()).Distinct().OrderBy(id => id).ToList();
+            if (selected.Count == 0) return new List<CatalogGame>();
+            if (selected.Count > CatalogCandidateEvidence.MaxIds || selected.Any(id => id <= 0))
+                throw new ArgumentException("Out-of-bounds IGDB candidate investigation");
+            var query = IdentityFields+"; where id = (" +
+                String.Join(",", selected.Select(id => id.ToString(CultureInfo.InvariantCulture))) +
+                "); limit " + CatalogCandidateEvidence.MaxIds + ";";
+            var requested = new HashSet<long>(selected);
+            var found=Lookup(query, ct);
+            if (forDecision && found.Any(game=>!requested.Contains(game.Id)))
+                throw new InvalidDataException("IGDB returned unexpected candidate details.");
+            return found.Where(g=>requested.Contains(g.Id)).ToList();
+        }
+
         internal List<CatalogGame> SearchExactTitle(string title, CancellationToken ct)
         {
-            var query=CatalogCore.BuildExactNameQueryBody(title);
-            if(String.IsNullOrEmpty(query)) return new List<CatalogGame>();
-            string key="exact:"+query;
-            List<CatalogGame> cached;
-            if(cache.TryGetValue(key,out cached)) return cached;
-            Authenticate(ct);
-            for(int attempt=0;attempt<3;attempt++)
-            {
-                ct.ThrowIfCancellationRequested();
-                using(var message=new HttpRequestMessage(HttpMethod.Post,"https://api.igdb.com/v4/games"))
-                {
-                    message.Headers.Add("Client-ID",clientId);
-                    message.Headers.Authorization=new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",token);
-                    message.Content=new StringContent(query,Encoding.UTF8,"text/plain");
-                    using(var response=http.SendAsync(message,ct).GetAwaiter().GetResult())
-                    {
-                        int status=(int)response.StatusCode;
-                        bool retry=status==429 || status==502 || status==503 || status==504;
-                        if(retry && attempt<2)
-                        {
-                            if(ct.WaitHandle.WaitOne(800*(attempt+1))) ct.ThrowIfCancellationRequested();
-                            continue;
-                        }
-                        if(!response.IsSuccessStatusCode)
-                            throw new InvalidOperationException("IGDB exact-title lookup returned HTTP "+status+
-                                ". Read-only scan stopped; no Playnite changes made.");
-                        var received=Parse<List<IgdbRecord>>(
-                            response.Content.ReadAsStringAsync().GetAwaiter().GetResult()) ?? new List<IgdbRecord>();
-                        var results=received.Where(x=>x!=null && x.Id>0 &&
-                            String.Equals((x.Name??"").Trim(),title.Trim(),StringComparison.OrdinalIgnoreCase))
-                            .GroupBy(x=>x.Id).Select(g=>g.First())
-                            .Select(x=>new CatalogGame {
-                                Id=x.Id, Name=x.Name, Summary=x.Summary,
-                                FirstReleaseYear=ReleaseYear(x.FirstReleaseDate),
-                                Platforms=(x.Platforms??new List<IgdbPlatform>()).Where(a=>a!=null).Select(a=>a.Name).ToList(),
-                                PlatformIds=(x.Platforms??new List<IgdbPlatform>()).Where(a=>a!=null).Select(a=>a.Id).ToList(),
-                                Aliases=(x.Aliases??new List<IgdbAlias>()).Where(a=>a!=null).Select(a=>a.Name).ToList(),
-                                ReleaseDates=(x.ReleaseDates??new List<IgdbRelease>()).Where(r=>r!=null)
-                                    .Select(r=>new CatalogRelease{PlatformId=r.Platform==null?0:r.Platform.Id,Year=ReleaseYear(r.Date)}).ToList(),
-                                CoverImageId=x.Cover==null?"":x.Cover.ImageId,
-                                ScreenshotImageId=x.Screenshots==null || x.Screenshots.Count==0 || x.Screenshots[0]==null
-                                    ? "":x.Screenshots[0].ImageId
-                            }).ToList();
-                        cache[key]=results;
-                        return results;
-                    }
-                }
-            }
-            throw new InvalidOperationException("IGDB exact-title lookup failed without a response.");
+            bool complete;
+            return SearchExactTitle(title, ct, out complete);
         }
 
-        // One additional bounded, platform-specific read-only query for shortened
-        // titles. Result length equal to the cap is treated as incomplete.
-        internal List<CatalogGame> SearchTitlePrefix(string title,string platform,CancellationToken ct)
+        internal List<CatalogGame> SearchExactTitle(string title, CancellationToken ct, out bool complete)
         {
-            var query=CatalogSmartResolver.BuildPrefixQuery(title,platform);
-            if(String.IsNullOrEmpty(query))return new List<CatalogGame>();
-            var key="smart-prefix:"+query;
-            List<CatalogGame> cached;
-            if(cache.TryGetValue(key,out cached))return cached;
-            Authenticate(ct);
-            for(int attempt=0;attempt<3;attempt++)
+            var query = CatalogCore.BuildExactNameQueryBody(title);
+            var raw = Lookup(query, ct);
+            complete = !String.IsNullOrEmpty(query) && raw.Count < CatalogSmartResolver.MaxLookupResults;
+            return raw.Where(game =>
+                String.Equals((game.Name ?? "").Trim(), title.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
+        internal List<CatalogGame> SearchTitlePrefix(string title, long[] platforms, CancellationToken ct)
+        {
+            return Lookup(CatalogSmartResolver.BuildPrefixQuery(title, platforms), ct);
+        }
+
+        private const long SteamSourceId=1;
+        internal List<long> FindSteamIdentities(uint appId,CancellationToken ct,out bool complete)
+        {
+            if (appId==0) throw new ArgumentException("Expected a Steam app ID.");
+            string uid=appId.ToString(CultureInfo.InvariantCulture);
+            var rows=QueryCatalog<IgdbExternalGame>("external_games","fields game,uid,external_game_source; where "+
+                "external_game_source = 1 & uid = \""+uid+"\"; limit 12;",ct);
+            complete=rows.Count<12 && rows.All(x=>x!=null && x.GameId>0 && x.SourceId==SteamSourceId && x.Uid==uid);
+            return complete ? rows.Select(x=>x.GameId).Distinct().ToList() : new List<long>();
+        }
+
+        internal List<long> FindExactAliasIdentities(string title,CancellationToken ct,out bool complete)
+        {
+            string literal=CatalogCore.SafeTitleFilter(title);
+            complete=false;
+            if (literal.Length==0) return new List<long>();
+            int limit=CatalogCandidateEvidence.MaxIds+1;
+            var rows=QueryCatalog<IgdbAlias>("alternative_names","fields game,name; where name ~ \""+literal+
+                "\"; limit "+limit.ToString(CultureInfo.InvariantCulture)+";",ct);
+            complete=rows.Count<limit && rows.All(x=>x!=null && x.GameId>0 &&
+                String.Equals(x.Name,literal,StringComparison.OrdinalIgnoreCase));
+            return complete ? rows.Select(x=>x.GameId).Distinct().ToList() : new List<long>();
+        }
+
+        internal const string IdentityFields = "fields id,name,summary,platforms.id,platforms.name,alternative_names.name,"+
+                "cover.image_id,screenshots.image_id,first_release_date," +
+                "game_type,version_parent,parent_game,version_title,total_rating_count," +
+            "release_dates.date,release_dates.y,release_dates.platform.id,bundles,"+
+            "external_games.uid,external_games.external_game_source";
+        private const string ExactFields = IdentityFields + ",genres.name,involved_companies.company.name,"+
+            "involved_companies.developer,involved_companies.publisher,collections.name";
+        internal const int ExactPageSize = 50;
+
+        internal Dictionary<long,CatalogGame> FetchIdentities(IEnumerable<long> ids, CancellationToken ct)
+        {
+            return FetchPages(ids, ct, false);
+        }
+
+        internal Dictionary<long,CatalogGame> FetchExactPage(List<long> ids, CancellationToken ct)
+        {
+            if (ids.Count > ExactPageSize) throw new ArgumentException("Too many exact records in one page.");
+            return FetchPages(ids, ct, true);
+        }
+
+        private Dictionary<long,CatalogGame> FetchPages(IEnumerable<long> ids, CancellationToken ct, bool metadata)
+        {
+            const int pageSize = ExactPageSize;
+            ct.ThrowIfCancellationRequested();
+            var requested = ids.Distinct().ToList();
+            if (requested.Count > 1000 || requested.Any(id => id <= 0))
+                throw new ArgumentException("Invalid exact IGDB identity selection.");
+            var found = new Dictionary<long,CatalogGame>();
+            for (int start = 0; start < requested.Count; start += pageSize)
             {
-                ct.ThrowIfCancellationRequested();
-                using(var message=new HttpRequestMessage(HttpMethod.Post,"https://api.igdb.com/v4/games"))
+                var page = requested.Skip(start).Take(pageSize).ToList();
+                var pageIds = new HashSet<long>(page);
+                var fields = metadata ? ExactFields : "fields id,name,platforms.id,first_release_date,version_title";
+                var query = fields + "; where id = (" +
+                    String.Join(",", page.Select(id => id.ToString(CultureInfo.InvariantCulture))) +
+                    "); limit " + page.Count.ToString(CultureInfo.InvariantCulture) + ";";
+                foreach (var record in QueryGames(query, ct))
                 {
-                    message.Headers.Add("Client-ID",clientId);
-                    message.Headers.Authorization=new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",token);
-                    message.Content=new StringContent(query,Encoding.UTF8,"text/plain");
-                    using(var response=http.SendAsync(message,ct).GetAwaiter().GetResult())
-                    {
-                        int status=(int)response.StatusCode;
-                        if((status==429 || status==502 || status==503 || status==504) && attempt<2)
-                        {
-                            if(ct.WaitHandle.WaitOne(800*(attempt+1)))ct.ThrowIfCancellationRequested();
-                            continue;
-                        }
-                        if(!response.IsSuccessStatusCode)
-                            throw new InvalidOperationException("IGDB prefix investigation failed (HTTP "+status+").");
-                        var found=Parse<List<IgdbRecord>>(response.Content.ReadAsStringAsync()
-                            .GetAwaiter().GetResult())??new List<IgdbRecord>();
-                        var result=found.Where(x=>x!=null && x.Id>0)
-                            .GroupBy(x=>x.Id).Select(g=>g.First()).Select(x=>new CatalogGame {
-                                Id=x.Id,Name=x.Name,Summary=x.Summary,
-                                FirstReleaseYear=ReleaseYear(x.FirstReleaseDate),
-                                GameTypeId=x.GameTypeId,VersionParentId=x.VersionParentId,
-                                ParentGameId=x.ParentGameId,VersionTitle=x.VersionTitle,
-                                RatingCount=x.TotalRatingCount.GetValueOrDefault(),
-                                PlatformIds=(x.Platforms??new List<IgdbPlatform>()).Where(p=>p!=null).Select(p=>p.Id).ToList(),
-                                Platforms=(x.Platforms??new List<IgdbPlatform>()).Where(p=>p!=null).Select(p=>p.Name).ToList(),
-                                Aliases=(x.Aliases??new List<IgdbAlias>()).Where(a=>a!=null).Select(a=>a.Name).ToList(),
-                                ReleaseDates=(x.ReleaseDates??new List<IgdbRelease>()).Where(r=>r!=null)
-                                    .Select(r=>new CatalogRelease{PlatformId=r.Platform==null?0:r.Platform.Id,
-                                        Year=ReleaseYear(r.Date)}).ToList(),
-                                CoverImageId=x.Cover==null?"":x.Cover.ImageId,
-                                ScreenshotImageId=x.Screenshots==null||x.Screenshots.Count==0||x.Screenshots[0]==null
-                                    ?"":x.Screenshots[0].ImageId
-                            }).ToList();
-                        cache[key]=result;
-                        if(ct.WaitHandle.WaitOne(310))ct.ThrowIfCancellationRequested();
-                        return result;
-                    }
+                    if (record == null || !pageIds.Contains(record.Id) || found.ContainsKey(record.Id))
+                        throw new InvalidDataException("IGDB returned an unexpected or duplicate identity.");
+                    found.Add(record.Id, metadata ? MapExactGame(record) : MapGame(record));
                 }
             }
-            throw new InvalidOperationException("IGDB prefix investigation failed.");
+            return found;
+        }
+
+        private static CatalogGame MapGame(IgdbRecord record)
+        {
+            var platforms = record.Platforms ?? new List<IgdbPlatform>();
+            return new CatalogGame {
+                Id = record.Id, Name = record.Name, Summary = record.Summary,
+                GameTypeId = record.GameTypeId, VersionParentId = record.VersionParentId,
+                ParentGameId = record.ParentGameId, VersionTitle = record.VersionTitle,
+                RatingCount = record.TotalRatingCount.GetValueOrDefault(),
+                FirstReleaseYear = ReleaseYear(record.FirstReleaseDate),
+                PlatformIds = platforms.Select(p => p==null ? 0 : p.Id).ToList(),
+                Platforms = platforms.Where(p=>p!=null).Select(p=>p.Name).ToList(),
+                Aliases = (record.Aliases ?? new List<IgdbAlias>()).Where(a => a != null).Select(a => a.Name).ToList(),
+                BundleIds=record.BundleIds,
+                SteamAppIds=(record.ExternalGames??new List<IgdbExternalGame>())
+                    .Where(e=>e!=null && e.SourceId==SteamSourceId)
+                    .Select(e=>{
+                        uint id;
+                        return UInt32.TryParse(e.Uid,NumberStyles.None,CultureInfo.InvariantCulture,out id) &&
+                            e.Uid==id.ToString(CultureInfo.InvariantCulture) ? id : 0;
+                    }).Where(id=>id>0).Distinct().ToList(),
+                ReleaseDates = (record.ReleaseDates ?? new List<IgdbRelease>())
+                    .Select(r => new CatalogRelease {
+                        PlatformId = r==null || r.Platform==null ? 0 : r.Platform.Id, Year = PlatformReleaseYear(r)
+                    }).ToList(),
+                CoverImageId = record.Cover == null ? "" : record.Cover.ImageId,
+                ScreenshotImageId = (record.Screenshots ?? new List<IgdbMedia>()).Where(x=>x!=null)
+                    .Select(x=>x.ImageId).FirstOrDefault(MetadataPlan.SafeImageId) ?? ""
+            };
+        }
+
+        private static bool ValidName(IgdbNamed value)
+        {
+            return value!=null && !String.IsNullOrWhiteSpace(value.Name) && value.Name.Trim().Length<=100 &&
+                !value.Name.Any(Char.IsControl);
         }
 
         private static List<string> ReadNames(IEnumerable<IgdbNamed> values)
         {
-            return (values ?? Enumerable.Empty<IgdbNamed>()).Where(v=>v!=null)
-                .Select(v=>(v.Name??"").Trim()).Where(v=>v.Length>0 && v.Length<=100)
-                .Distinct(StringComparer.OrdinalIgnoreCase).Take(16).ToList();
+            return (values ?? Enumerable.Empty<IgdbNamed>()).Where(ValidName)
+                .Select(v=>v.Name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Take(16).ToList();
         }
         // Fetch the exact IGDB identity selected by the user, not another fuzzy result.
         internal CatalogGame FetchById(long igdbId, CancellationToken ct)
         {
             if (igdbId <= 0) throw new ArgumentException("Invalid IGDB identity");
-            Authenticate(ct);
-            var query = "fields id,name,summary,platforms.id,platforms.name,alternative_names.name," +
-                "cover.image_id,screenshots.image_id,first_release_date," +
-                "game_type,version_parent,parent_game,version_title,total_rating_count," +
-                "genres.name,involved_companies.company.name,involved_companies.developer," +
-                "involved_companies.publisher,collections.name,release_dates.date,release_dates.platform.id; where id = " +
-                igdbId.ToString(System.Globalization.CultureInfo.InvariantCulture) + "; limit 1;";
-            using (var message = new HttpRequestMessage(HttpMethod.Post, "https://api.igdb.com/v4/games"))
-            {
-                message.Headers.Add("Client-ID", clientId);
-                message.Headers.Authorization =
-                    new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
-                message.Content = new StringContent(query, Encoding.UTF8, "text/plain");
-                using (var response = http.SendAsync(message, ct).GetAwaiter().GetResult())
-                {
-                    if (!response.IsSuccessStatusCode)
-                        throw new InvalidOperationException("IGDB identity verification failed (HTTP " +
-                            (int)response.StatusCode + "). No metadata applied.");
-                    var records = Parse<List<IgdbRecord>>(response.Content.ReadAsStringAsync().GetAwaiter().GetResult());
-                    var x = (records ?? new List<IgdbRecord>()).FirstOrDefault(r => r != null && r.Id == igdbId);
-                    if (x == null) throw new InvalidOperationException("The selected IGDB ID no longer exists.");
-                    return new CatalogGame {
-                        Id=x.Id, Name=x.Name, Summary=x.Summary,
-                        GameTypeId=x.GameTypeId,VersionParentId=x.VersionParentId,
-                        ParentGameId=x.ParentGameId,VersionTitle=x.VersionTitle,
-                        RatingCount=x.TotalRatingCount.GetValueOrDefault(),
-                        FirstReleaseYear=ReleaseYear(x.FirstReleaseDate),
-                        Platforms=(x.Platforms ?? new List<IgdbPlatform>()).Where(a=>a!=null).Select(a=>a.Name).ToList(),
-                        PlatformIds=(x.Platforms ?? new List<IgdbPlatform>()).Where(a=>a!=null).Select(a=>a.Id).ToList(),
-                        Aliases=(x.Aliases ?? new List<IgdbAlias>()).Where(a=>a!=null).Select(a=>a.Name).ToList(),
-                        CoverImageId=x.Cover==null?"":x.Cover.ImageId,
-                        ScreenshotImageId=x.Screenshots==null || x.Screenshots.Count==0 || x.Screenshots[0]==null
-                            ? "":x.Screenshots[0].ImageId,
-                        Genres=ReadNames(x.Genres),
-                        Developers=ReadNames((x.InvolvedCompanies ?? new List<IgdbCompanyRelation>())
-                            .Where(c=>c!=null && c.Developer && c.Company!=null).Select(c=>c.Company)),
-                        Publishers=ReadNames((x.InvolvedCompanies ?? new List<IgdbCompanyRelation>())
-                            .Where(c=>c!=null && c.Publisher && c.Company!=null).Select(c=>c.Company)),
-                        SeriesNames=ReadNames(x.Collections),
-                        ReleaseDates=(x.ReleaseDates ?? new List<IgdbRelease>()).Where(r=>r!=null &&
-                            r.Platform!=null && r.Platform.Id>0 && ReleaseYear(r.Date)>0)
-                            .Select(r=>new CatalogRelease{PlatformId=r.Platform.Id,Year=ReleaseYear(r.Date)})
-                            .ToList()
-                    };
-                }
-            }
+            var query = ExactFields + "; where id = " + igdbId.ToString(CultureInfo.InvariantCulture) + "; limit 1;";
+            var records=QueryGames(query,ct);
+            if (records.Count==0) throw new InvalidOperationException("The selected IGDB ID no longer exists.");
+            if (records.Count!=1 || records[0]==null || records[0].Id!=igdbId)
+                throw new InvalidDataException("IGDB returned an unexpected or duplicate identity.");
+            return MapExactGame(records[0]);
+        }
+
+        private static CatalogGame MapExactGame(IgdbRecord x)
+        {
+            var game = MapGame(x);
+            game.Genres = ReadNames(x.Genres);
+            game.Developers = ReadNames((x.InvolvedCompanies ?? new List<IgdbCompanyRelation>())
+                .Where(c => c != null && c.Developer && c.Company != null).Select(c => c.Company));
+            game.Publishers = ReadNames((x.InvolvedCompanies ?? new List<IgdbCompanyRelation>())
+                .Where(c => c != null && c.Publisher && c.Company != null).Select(c => c.Company));
+            game.SeriesNames = ReadNames(x.Collections);
+            // Omitted relations in this exact projection are treated as empty.
+            // A returned relation that cannot be interpreted is incomplete.
+            bool badCover=x.Cover!=null && !MetadataPlan.SafeImageId(game.CoverImageId);
+            var credits=x.InvolvedCompanies ?? new List<IgdbCompanyRelation>();
+            game.IncompleteMetadataMask=CatalogEnrichmentNeeds.Mask(
+                false,badCover,x.Screenshots!=null && x.Screenshots.Count>0 &&
+                    !MetadataPlan.SafeImageId(game.ScreenshotImageId),badCover,
+                false, // Scope release-data gaps to the requested platforms in WorkspaceFieldPlan.
+                x.Genres!=null && x.Genres.Any(v=>!ValidName(v)),
+                credits.Any(c=>c==null || c.Developer && !ValidName(c.Company)),
+                credits.Any(c=>c==null || c.Publisher && !ValidName(c.Company)),
+                x.Collections!=null && x.Collections.Any(v=>!ValidName(v)));
+            return game;
         }
 
         // Only approved IGDB image size presets; no untrusted hosts or arbitrary URLs.
@@ -581,11 +670,12 @@ namespace SmartMetadataMatcher
             if (!MetadataPlan.SafeImageId(imageId))
                 throw new InvalidOperationException("IGDB returned an invalid cover image ID.");
             var uri = "https://images.igdb.com/igdb/image/upload/" + size + "/" + imageId + ".jpg";
+            MediaRequests++;
             using (var response = http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct)
                 .GetAwaiter().GetResult())
             {
                 if (!response.IsSuccessStatusCode)
-                    throw new InvalidOperationException("IGDB cover download failed (HTTP " +
+                    throw new ArtworkUnavailableException("IGDB artwork download failed (HTTP " +
                         (int)response.StatusCode + ").");
                 var mediaType=response.Content.Headers.ContentType;
                 if (mediaType == null || !String.Equals(mediaType.MediaType,"image/jpeg",StringComparison.OrdinalIgnoreCase))

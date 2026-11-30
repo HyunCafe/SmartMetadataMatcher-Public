@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Native selected exact-field inspection: source-level write/snapshot guard checks."""
 from pathlib import Path
+from workspace_source import read_workspace
 r=Path(__file__).resolve().parent.parent
-ui=(r/'Source/LibraryWorkspacePreview.cs').read_text(encoding='utf-8-sig')
+ui=read_workspace(r)
 plan=(r/'Source/WorkspaceBatchReview.cs').read_text(encoding='utf-8-sig')
 tests=(r/'Tests/WorkspaceBatchReviewTests.cs').read_text(encoding='utf-8-sig')
 checks=0
@@ -13,31 +14,32 @@ def require(ok,label):
 for code in (
  'private void CheckMarkedLiveFields(',
  'var target = WorkspaceBatchLivePreflight.Capture(input,catalogId,',
- 'ConfirmUnchangedLookup(input,item.CachedCatalogId,item.CachedCatalogName);',
+ 'ConfirmUnchangedLookup(input,item.CachedCatalogId,item.CachedCatalogName,initialCache,item.CachedScannedUtc);',
  'WorkspaceBatchLivePreflight.EnsureCurrent(entry.Item2,current,',
  'WorkspaceLiveComparison.Build(current,result,',
  'WorkspaceDraftPolicy.CheckComparison(current,compared);',
- 'WorkspaceDraftPolicy.Included(entry.Item2.Draft,f.Field)',
- 'review.FetchExact(entry.Item2.IgdbId,',
+ 'WorkspaceBatchLivePreflight.PrepareFieldRows(',
+ 'review.ReadFieldPages(groups.Select(group => group.Key),',
  'dialog.Dispatcher.Invoke(new Action(() => {',
- 'if (batchFieldCancellation != null) batchFieldCancellation.Cancel();',
- 'batchFieldCancellation = cancellation;',
- 'checkingBatchFields = true;',
- 'continueButton.IsEnabled = false;',
- 'continueButton.IsEnabled = WorkspaceBatchLivePreflight.DetailedPlanReady(',
+ 'reviewState.BatchFields.Cancel();',
+ 'var cancellation = reviewState.BatchFields.Start();',
+ 'reviewState.BatchFields.Complete();',
+ 'nativeApplyButton.IsEnabled = false;',
+ 'bool planReady = WorkspaceBatchLivePreflight.DetailedPlanReady(',
  'dialog.Closing += (sender, args) => {',
- 'AddColumn(grid, "Field check", "LiveCheck", 155);',
+ 'AddColumn(grid, "Field check", "LiveCheck", 90,true);',
  'ShowVerifiedBatchDetails(dialog,plan,verifiedTargets,verifiedDetails)',
- 'entry.Item3.AvailableFields = fields.Count == 0 ?',
  'No import approved or applied.',
- 'classic.StageVerifiedNativeReview(verifiedReview);',
- 'classic.StageTransferredDrafts(transferDrafts);',
+ 'WorkspaceReviewContract.Capture(plan,verifiedTargets,verifiedDetails)',
+ 'WorkspaceBatchLivePreflight.SameDraft(target.Draft,',
 ): require(code in ui,'UI contract: '+code)
 for code in (
  'internal sealed class WorkspaceLiveBatchTarget',
  'internal static class WorkspaceBatchLivePreflight',
  'internal static WorkspaceLiveBatchTarget Capture(',
  'internal static void EnsureCurrent(',
+ 'WorkspaceDraftPolicy.Included(target.Draft,field.Field)',
+ 'row.AvailableFields=String.Join',
  'String.Equals(current.Name,expected.GameName,StringComparison.Ordinal)',
  'current.MissingMask != expected.MissingMask',
  'current.LocalReleaseYear != expected.LocalReleaseYear',

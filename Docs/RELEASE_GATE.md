@@ -17,7 +17,7 @@ Use a disposable Playnite 10 library and extension-data folder, backed up togeth
 - Verify first installation and update from the previous beta; settings and recovery history remain usable. Test opening the UI, connection failure and cancellation.
 - Scan a small mixed library; inspect strict, review and unmatched results. Include wrong-platform, edition-conflict and ambiguous-title cases, not only successful matches.
 - Preview and approve a small import, verify missing-field behavior and optional display titles, and exercise supported undo after reopening. Confirm game files and launch paths are unchanged.
-- Exercise strict and explicitly reviewed batches across the relevant selection boundaries. Confirm reviewed-bulk live identity preflight completes before its first write, and errors stop processing.
+- Exercise strict and explicitly reviewed batches across the relevant selection boundaries. Confirm reviewed-bulk live identity preflight completes before its first write, and critical errors stop processing; an explicitly classified pre-write item failure may continue only after a clean recovery check.
 - Before claims about large-batch robustness, test cancellation and process interruption during writes/artwork staging, restart, inspect recovery state and verify no duplicate writes. Unknown media state must remain blocked for backup-backed recovery.
 - Record observed outcomes, exact versions, package hash and outstanding cases. Do not convert earlier user observations into a current-package pass.
 

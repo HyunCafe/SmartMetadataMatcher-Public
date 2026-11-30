@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Source invariants for native marked-batch preview and default title cleanup."""
 from pathlib import Path
+from workspace_source import read_workspace
 R=Path(__file__).resolve().parent.parent
-ui=(R/'Source/LibraryWorkspacePreview.cs').read_text(encoding='utf-8-sig')
-classic=(R/'Source/CatalogWindow.cs').read_text(encoding='utf-8-sig')
+ui=read_workspace(R)
 plan=(R/'Source/WorkspaceBatchReview.cs').read_text(encoding='utf-8-sig')
 tests=(R/'Tests/WorkspaceBatchReviewTests.cs').read_text(encoding='utf-8-sig')
 project=(R/'SmartMetadataMatcher.csproj').read_text(encoding='utf-8-sig')
@@ -15,13 +15,13 @@ def check(pred,msg):
     checks+=1
     if not pred:raise AssertionError('FAIL: '+msg)
 for text in ('WorkspaceBatchReview.Preview(all, library)',
-    'new WorkspaceBatchReviewInput {','new DataGrid','"After import"',
+    'new WorkspaceBatchReviewInput {','new DataGrid','"Title after import"',
     '"Identity"','"Draft"','"Next step"',
     'WorkspaceNativeConfirmedBatch.Execute(',
-    'No data is imported until you explicitly approve the final plan',
-    'new WorkspaceReviewHandoff(chosen.Select(x => x.GameId))',
-    'classic.StageTransferredDrafts(transferDrafts);',
-    'var classic = new CatalogWindow(api, dataPath, handoff);'):
+    'backup.IsChecked!=true',
+    'WorkspaceReviewHandoff.ForReviewScope(markedIds, focusedGameId)',
+    'WorkspaceReviewContract.Capture(plan,verifiedTargets,verifiedDetails)',
+    'ApprovalFields(plan.SelectMany(x=>verifiedDetails[x.GameId]).ToList(),true)'):
     check(text in ui,'UI: '+text)
 for text in ('EnrichmentJobPlanner.Create(candidates, names, true, true)',
     'StrictEvidence = x.StrictEvidence','ResolveTitle(current.GameName,current.CandidateTitle,',
@@ -35,20 +35,9 @@ for text in ('EnrichmentJobPlanner.Create(candidates, names, true, true)',
 for bad in ('Database.Games.Update(', 'new IgdbReadOnly(','.SaveBatch(',
             'new EnrichmentJournal(', 'RunBatch(', 'File.Write', 'new MetadataJournal('):
     check(bad not in plan,'no write path in pure plan: '+bad)
-check('useCatalogTitle' not in classic,'obsolete title-cleanup checkbox and state removed')
-check('Content="Clean titles on import"' not in classic,'no title-cleanup option anywhere in Classic controls')
-for text in ('CatalogImportDraft.ResolveTitle(row.CurrentName,row.Candidate,row.GameId,',
-             'row.Platform,library,true,draft)',
-             'EnrichmentJobPlanner.Create(candidates,library,true,false)',
-             'const bool rename=true;',
-             'PlanBatchTitles(items,rename,automatic)',
-             'Smart-inferred identities are still protected',
-             '!(automatic && item.Row.SmartAutoEvidence && !item.Row.UserConfirmed)',
-             'libraryNames,true,selectedDraft)',
-             'var nameRequested=' ):
-    check((text not in classic) if text=='var nameRequested=' else (text in classic),
-          'standard safe title cleaning: '+text)
-check('Title cleanup disabled' not in classic,'obsolete disabled-cleanup preview removed')
+check('Clean titles on import' not in ui, 'title cleanup has no extra checkbox')
+check('CanSuggestDisplayTitle' in ui or 'CatalogImportDraft.ResolveTitle(' in plan,
+      'native approval plans display-title changes')
 check('WorkspaceBatchReviewTests.Run();' in runner,'C# runner wired')
 check('<Compile Include="Source/WorkspaceBatchReview.cs" />' in project,'DLL compile wired')
 check('<Compile Include="WorkspaceBatchReviewTests.cs" />' in testproj,'C# tests wired')

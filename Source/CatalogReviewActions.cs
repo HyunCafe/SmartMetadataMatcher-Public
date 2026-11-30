@@ -11,10 +11,8 @@ namespace SmartMetadataMatcher
         internal static bool PlatformVerified(string playnitePlatform,long catalogId,
             string catalogTitle,IEnumerable<long> catalogPlatformIds)
         {
-            long expected=CatalogCore.PlatformId(playnitePlatform);
-            return expected>0 && catalogId>0 &&
-                !String.IsNullOrWhiteSpace(catalogTitle) && catalogPlatformIds!=null &&
-                catalogPlatformIds.Contains(expected);
+            return catalogId>0 && !String.IsNullOrWhiteSpace(catalogTitle) &&
+                CatalogCore.CoversPlatforms(catalogPlatformIds,CatalogCore.MapPlatforms((playnitePlatform ?? "").Split(',')));
         }
         internal static bool SameLiveIdentity(Guid gameId,string savedTitle,string savedPlatform,
             Guid liveId,string liveTitle,string livePlatform)

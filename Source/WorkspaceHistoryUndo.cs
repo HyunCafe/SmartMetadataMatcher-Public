@@ -15,6 +15,7 @@ namespace SmartMetadataMatcher
         internal string BeforeName;
         internal string AfterName;
         internal string Fields;
+        internal bool LegacyMetadata;
     }
 
     internal static class WorkspaceHistoryUndo
@@ -48,7 +49,18 @@ namespace SmartMetadataMatcher
             // Never undo an uncommitted prepare, a previously undone entry,
             // or an older operation while newer operations are still applied.
             var latest = journal.LatestOpen();
-            if (latest == null) return null;
+            if (latest == null)
+            {
+                // Classic's fallback order is significant. Older imports have no
+                // commit marker or timestamps and follow the modern undo stack.
+                var legacy = new MetadataJournal(dataPath).LatestPending();
+                if (legacy == null) return null;
+                return new WorkspaceLatestUndoPreview {
+                    OperationId=legacy.OperationId, GameId=legacy.GameId,
+                    BeforeName=legacy.GameName, AfterName=legacy.GameName,
+                    Fields=LegacyFields(legacy), LegacyMetadata=true
+                };
+            }
             if (!latest.Committed || latest.Undone || latest.OperationId == Guid.Empty)
                 throw new InvalidOperationException("Latest journal entry is not a completed import. Inspect recovery.");
             return new WorkspaceLatestUndoPreview {
@@ -56,6 +68,12 @@ namespace SmartMetadataMatcher
                 BeforeName = latest.BeforeName, AfterName = latest.AfterName,
                 Fields = CatalogEnrichmentWriter.Summary(latest)
             };
+        }
+
+        internal static string LegacyFields(MetadataEntry entry)
+        {
+            if (entry.ChangedDescription && entry.ChangedCover) return "Description, Cover";
+            return entry.ChangedDescription ? "Description" : "Cover";
         }
 
         internal static List<WorkspaceLatestUndoPreview> PreviewSelected(string dataPath,
@@ -94,7 +112,7 @@ namespace SmartMetadataMatcher
                     // Reopen BOTH ledgers and compare the top operation before
                     // EACH step. The writer checks every field for manual edits.
                     var latest = PreviewLatest(dataPath);
-                    if (latest == null || latest.OperationId != expected.OperationId)
+                    if (latest == null || latest.LegacyMetadata || latest.OperationId != expected.OperationId)
                         throw new InvalidOperationException("Journal order changed; reopen History.");
                     if (api.Database.Games[expected.GameId] == null)
                         throw new InvalidOperationException("The original Playnite game was deleted.");
@@ -112,7 +130,8 @@ namespace SmartMetadataMatcher
                 "Playnite metadata was restored where safely unchanged; ROMs were untouched.";
         }
 
-        internal static string UndoLatest(IPlayniteAPI api, string dataPath, Guid approvedOperationId)
+        internal static string UndoLatest(IPlayniteAPI api, string dataPath, Guid approvedOperationId,
+            bool approvedLegacyMetadata)
         {
             if (api == null) throw new ArgumentNullException("api");
             if (approvedOperationId == Guid.Empty)
@@ -120,12 +139,15 @@ namespace SmartMetadataMatcher
             // Reopen the journal and recovery ledgers AFTER approval. A journal
             // change between preview and commit invalidates consent.
             var preview = PreviewLatest(dataPath);
-            if (preview == null || preview.OperationId != approvedOperationId)
+            if (preview == null || preview.OperationId != approvedOperationId ||
+                preview.LegacyMetadata != approvedLegacyMetadata)
                 throw new InvalidOperationException("The most recent import changed since undo approval. Reopen history.");
             var game = api.Database.Games[preview.GameId];
             if (game == null) throw new InvalidOperationException("The original Playnite game no longer exists.");
             // Writer itself checks EVERY current field against its journaled
             // after-value, refuses to overwrite manual edits, and records undo.
+            if (preview.LegacyMetadata)
+                return CatalogMetadataWriter.UndoLast(api,new MetadataJournal(dataPath));
             return CatalogEnrichmentWriter.UndoLast(api, new EnrichmentJournal(dataPath));
         }
     }

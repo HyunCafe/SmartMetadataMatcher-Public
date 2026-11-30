@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """v0.5.38 source contracts: safe native draft transfer through the existing writer."""
 from pathlib import Path
+from workspace_source import read_workspace
 import re
 r=Path(__file__).resolve().parent.parent
-ui=(r/'Source/LibraryWorkspacePreview.cs').read_text(encoding='utf-8-sig')
-classic=(r/'Source/CatalogWindow.cs').read_text(encoding='utf-8-sig')
+ui=read_workspace(r)
 plan=(r/'Source/WorkspaceBatchReview.cs').read_text(encoding='utf-8-sig')
 tests=(r/'Tests/WorkspaceBatchReviewTests.cs').read_text(encoding='utf-8-sig')
 writer=(r/'Source/CatalogEnrichmentWriter.cs').read_text(encoding='utf-8-sig')
@@ -16,39 +16,17 @@ def check(pred,label):
     checks+=1
     if not pred:raise AssertionError('FAIL v0.5.38 draft bridge: '+label)
 for anchor in (
-    'bool hadDraft = draftStates.ContainsKey(item.GameId)',
-    'if (hadDraft && saved == null)',
-    'saved.Matches(ScanInput(live), igdbId, item.CachedCatalogName)',
-    'transferDrafts.Add(saved.Draft.Copy());',
-    'classic.StageTransferredDrafts(transferDrafts);',
-    'classic.StageVerifiedNativeReview(verifiedReview);',
-    'No data is imported until you explicitly approve the final plan',
+    'reviewState.HasDraft(selected.GameId) && draft==null',
+    'WorkspaceBatchLivePreflight.SameDraft(entry.Draft,',
+    'WorkspaceBatchLivePreflight.SameDraft(target.Draft,',
+    'WorkspaceReviewContract.Capture(plan,verifiedTargets,verifiedDetails)',
+    'backup.IsChecked!=true',
 ):check(anchor in ui,'native transfer '+anchor)
-for anchor in (
-    'private readonly HashSet<Guid> requiredTransferredDrafts',
-    'internal void StageTransferredDrafts(IEnumerable<CatalogImportDraft> incoming)',
-    'snapshot.Count > WorkspaceReviewHandoff.MaximumSelectedGames',
-    '!CatalogImportDraft.Valid(d)',
-    'requiredTransferredDrafts.Contains(item.Row.GameId) && currentDraft == null',
-    'item.Draft=currentDraft==null?null:currentDraft.Copy();',
-    'if (!item.RenameRequested && item.Draft!=null && item.Draft.CustomTitleEnabled)',
-    'item.RenameRequested=rename &&',
-    'automatic && item.Row.SmartAutoEvidence && !item.Row.UserConfirmed',
-    'PlanBatchTitles(items,rename,automatic)',
-    'item.RenameRequested,item.Extra,',
-    'requiredTransferredDrafts.Remove(row.GameId);dialog.DialogResult=true;',
-    'WorkspaceImportCoordinator.ApplyOne(api,enrichmentJournal,',
-    'if(!JournalAllowsNewWrites()) return;',
-):check(anchor in classic,'Classic reviewer '+anchor)
-for forbidden in (
-    'Uncheck Use catalog title to continue',
-    'useCatalogTitle.IsChecked=false;',
-    'actions.Children.Add(useCatalogTitle);',
-):check(forbidden not in classic,'legacy toggle is gone: '+forbidden)
+check('useCatalogTitle' not in ui, 'no separate title cleanup toggle')
 for anchor in (
     'StrictEvidence = x.StrictEvidence',
     'plannedNames[index] = Tuple.Create(current.GameId,title,current.Platform);',
-    'Staged draft — transferred for Classic final review',
+    'Draft ready for review',
 ):check(anchor in plan,'pure title/evidence plan '+anchor)
 for anchor in (
     'same-batch duplicate display titles blocked',
@@ -76,9 +54,9 @@ check('AssemblyFileVersion("' + version + '.0")' in plugin,
 # existing usages call Committed()/AllEntries()/recovery inspection only.
 # Guard their exact count to detect new consumers, but forbid mutation and
 # actual Playnite database writes instead of banning valid read-only history.
-check(ui.count('new EnrichmentJournal(') == 2,
-      'native UI has exactly the two established read-only journal consumers')
-for anchor in ('var completed = journal.Committed()',
+check(ui.count('new EnrichmentJournal(') == 3 and 'new EnrichmentJournal(dataPath,true).ImportedReleaseValues()' in ui,
+      'native UI journal reads include date provenance')
+for anchor in ('journalEntries.Where(entry => entry.Committed && !entry.Undone)',
                'var history = journal.AllEntries()',
                'journal.MediaStaging.AllStages()',
                'CatalogRecoveryConsistency.Inspect('):

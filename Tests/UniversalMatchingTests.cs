@@ -100,6 +100,40 @@ internal static class UniversalMatchingTests
                 "plus count identifies a distinct version");
         }
         Check(CatalogCore.PlatformId("Sony PlayStation 2")==8,"vendor-prefixed supported alias");
+        foreach (var tagged in new[] {"A Silent Atmosphere (Canada) (Rev B)",
+                                       "A Silent Atmosphere (World) (Rev 2)"})
+        {
+            var variants = CatalogCore.QueryVariants(tagged, "Nintendo 64");
+            Check(variants.Any(q => q.Text == "A Silent Atmosphere" && !q.StrongEvidence),
+                "multiple recognized filename annotations can be removed for discovery");
+            Check(!CatalogCore.CanAutoPlan(Match(Input(tagged, "Nintendo 64"), true,
+                Game(710, "A Silent Atmosphere", 4))), "filename-tag discovery is not approval evidence");
+        }
+        Check(!CatalogCore.QueryVariants("A Silent Atmosphere (Limited Edition)", "Nintendo 64")
+            .Any(q => q.Text == "A Silent Atmosphere"), "an edition qualifier is not a filename tag");
+        Check(!CatalogCore.QueryVariants("A Silent Atmosphere (Revelation)", "Nintendo 64")
+            .Any(q => q.Text == "A Silent Atmosphere"), "revision tags cannot consume title words starting with Rev");
+        Check(CatalogCore.QueryVariants("A Silent Atmosphere Definitive Edition Featuring Lucia", "Nintendo 64")
+            .Any(q => q.Text == "A Silent Atmosphere Definitive Edition" && !q.StrongEvidence),
+            "billing is a discovery lead with the explicit edition retained");
+        Check(CatalogCore.PlatformId("Microsoft Windows")==6,"official Windows platform label");
+        Check(CatalogCore.PlatformId("Nintendo Entertainment System (NES)")==18,"expanded console label and acronym");
+        Check(CatalogCore.PlatformId("Super Nintendo Entertainment System (SNES)")==19,"expanded SNES label and acronym");
+        Check(CatalogCore.PlatformId("Microsoft Windows / Linux")==0,"combined platform cannot inherit Windows identity");
+        foreach (var words in new[] { new[] {"Midnight Conversion", "Midnight Con"},
+                                      new[] {"The Arctic Inversion", "The Arctic In"} })
+        {
+            var title = Input(words[0], "Windows");
+            var truncated = Game(601, words[1], 6);
+            var preliminary = CatalogCore.Choose(title, new[] {truncated});
+            Check(preliminary.MatchStatus != "Strong candidate" && !preliminary.ExactTrustedTitleEvidence,
+                "Version inside an ordinary word cannot create exact evidence during discovery");
+            Check(!CatalogCore.CanAutoPlan(Match(title, true, truncated)),
+                "A truncated title never enables automatic preflight");
+            Check(CatalogCore.Choose(title, new[] {Game(602, words[0] + " Version", 6)})
+                .MatchStatus == "Strong candidate",
+                "A standalone Version remains compatible with the otherwise exact catalog title");
+        }
         Check(CatalogCore.PlatformId("Nintendo DS, PC (Windows)")==0,"multi-platform string is not one platform");
         Check(CatalogCore.PlatformId("Unofficial Game Boy Advance Clone")==0,"substring is not a verified platform");
         Check(!CatalogCore.CanAutoPlan(Match(Input("Copper Horizon","Unmapped Console"),true,

@@ -23,6 +23,12 @@ internal static class CatalogConfirmedIdentitiesTests
             store.Confirm(id,"05 Super Mario Adv","Nintendo Game Boy Advance",81197,"Super Mario Advance",DateTime.UtcNow);
             var loaded=new CatalogConfirmedIdentities(folder);loaded.Load();
             Check(loaded.Has(id),"persisted");
+            var detached=loaded.Get(id);
+            Check(detached!=null && detached.IgdbId==81197 && detached.CatalogTitle=="Super Mario Advance",
+                "detached decision supplies its exact ID without a cache");
+            detached.IgdbId=999;
+            Check(loaded.Get(id).IgdbId==81197 && loaded.Get(Guid.NewGuid())==null,
+                "detached lookup cannot modify the store");
             Check(loaded.TryMatch(id,"05 Super Mario Adv","Nintendo Game Boy Advance",81197,"Super Mario Advance"),"exact identity reused");
             Check(!loaded.TryMatch(id,"Super Mario Advance (GBA)","Nintendo Game Boy Advance",81197,"Super Mario Advance"),"changed name invalidates");
             Check(!loaded.TryMatch(id,"05 Super Mario Adv","Nintendo Game Boy",81197,"Super Mario Advance"),"changed platform invalidates");

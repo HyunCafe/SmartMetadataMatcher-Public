@@ -42,6 +42,8 @@ namespace SmartMetadataMatcher
     {
         internal EnrichmentEntry Entry { get; private set; }
         internal bool NoChanges { get { return Entry==null; } }
+        internal string OmittedArtwork { get; set; }
+        internal bool HasOmissions { get { return !String.IsNullOrEmpty(OmittedArtwork); } }
         private CatalogApplyResult(EnrichmentEntry entry){Entry=entry;}
         internal static CatalogApplyResult Applied(EnrichmentEntry entry)
         {
@@ -57,7 +59,7 @@ namespace SmartMetadataMatcher
     {
         private static string Platforms(Game g)
         {
-            return g.Platforms==null ? "" : String.Join(", ",g.Platforms.Select(p=>p.Name));
+            return CatalogCore.PlatformLabel(g.Platforms == null ? null : g.Platforms.Select(p=>p.Name));
         }
         private static string SaveImage(IPlayniteAPI api, Guid gameId, byte[] jpg)
         {
@@ -76,7 +78,7 @@ namespace SmartMetadataMatcher
             string expectedName,string expectedPlatform,string expectedDescription,string expectedCover,
             string expectedIcon,string expectedBackground,string expectedSorting,CatalogGame catalog,
             byte[] cover,byte[] icon,byte[] background,bool rename,GameExtrasSnapshot expectedExtras,
-            string approvedDisplayTitle,CatalogImportDraft draft=null)
+            string approvedDisplayTitle,CatalogImportDraft draft=null,string omittedArtwork=null)
         {
             if(catalog==null || catalog.Id<=0) throw new InvalidOperationException("Missing verified catalog ID.");
             if(expectedExtras==null) throw new InvalidOperationException("Missing original metadata snapshot.");
@@ -100,9 +102,16 @@ namespace SmartMetadataMatcher
             if(draft!=null && (!CatalogImportDraft.Valid(draft) ||
                 !draft.Matches(gameId,expectedName,expectedPlatform,catalog.Id,catalog.Name)))
                 throw new InvalidOperationException("The staged edit no longer matches this game and catalog identity; review again.");
-            long platformId=CatalogCore.PlatformId(expectedPlatform);
-            if(platformId<=0 || catalog.PlatformIds==null || !catalog.PlatformIds.Contains(platformId))
+            var platforms=CatalogCore.MapPlatforms(game.Platforms == null ? null : game.Platforms.Select(p=>p.Name));
+            if(!CatalogCore.CoversPlatforms(catalog.PlatformIds,platforms))
                 throw new InvalidOperationException("IGDB platform does not corroborate this Playnite game.");
+            int missing=CatalogEnrichmentNeeds.Mask(
+                MetadataPlan.Missing(game.Description),MetadataPlan.Missing(game.CoverImage),
+                MetadataPlan.Missing(game.BackgroundImage),MetadataPlan.Missing(game.Icon),
+                !game.ReleaseDate.HasValue,game.GenreIds==null || game.GenreIds.Count==0,
+                game.DeveloperIds==null || game.DeveloperIds.Count==0,
+                game.PublisherIds==null || game.PublisherIds.Count==0,game.SeriesIds==null || game.SeriesIds.Count==0);
+            var fields=new WorkspaceFieldPlan(catalog,platforms,CatalogImportDraft.ProviderFields(missing,draft));
             var e=new EnrichmentEntry {
                 OperationId=Guid.NewGuid(), GameId=game.Id, IgdbId=catalog.Id, CatalogTitle=catalog.Name,
                 BeforeName=game.Name??"", BeforeSorting=game.SortingName??"",
@@ -155,15 +164,25 @@ namespace SmartMetadataMatcher
                 e.AfterDescription=MetadataPlan.HtmlFromSummary(draft.CustomDescription);
                 e.ChangedDescription=!EnrichmentPlan.IsExpected(e.BeforeDescription,e.AfterDescription);
             }
-            else if((draft==null || draft.Description) &&
-                    MetadataPlan.Missing(game.Description) && !String.IsNullOrWhiteSpace(catalog.Summary))
+            else if(fields.Has(CatalogMissingField.Description))
             {
                 e.AfterDescription=MetadataPlan.HtmlFromSummary(catalog.Summary);
                 e.ChangedDescription=true;
             }
+            if(!String.IsNullOrEmpty(omittedArtwork))
+                e.Note=(String.IsNullOrEmpty(e.Note)?"":e.Note+" ")+"Artwork not downloaded: "+omittedArtwork+".";
+            bool addCover=fields.Has(CatalogMissingField.Cover) && MetadataPlan.LooksLikeJpeg(cover);
+            bool addIcon=fields.Has(CatalogMissingField.Icon) && MetadataPlan.LooksLikeJpeg(icon);
+            bool addBackground=fields.Has(CatalogMissingField.Background) && MetadataPlan.LooksLikeJpeg(background);
+            const CatalogMissingField extraFields=CatalogMissingField.Release|CatalogMissingField.Genres|
+                CatalogMissingField.Developers|CatalogMissingField.Publishers|CatalogMissingField.Series;
+            if (!EnrichmentPlan.HasChanges(e) && (fields.AvailableMask & (int)extraFields)==0 &&
+                !addCover && !addIcon && !addBackground)
+                return CatalogApplyResult.Skipped();
+
             // Every imported image is tracked so undo can remove only files created by us.
             var imported=new List<string>();
-            bool prepared=false;
+            bool prepareAttempted=false;
             bool mediaUploadUncertain=false;
             bool sharedReferenceWriteAttempted=false;
             bool noChangeAbandonAttempted=false;
@@ -173,7 +192,7 @@ namespace SmartMetadataMatcher
             journal.MediaStaging.Begin(e.OperationId,e.GameId);
             try
             {
-                if((draft==null || draft.Cover) && MetadataPlan.Missing(game.CoverImage) && MetadataPlan.LooksLikeJpeg(cover))
+                if(addCover)
                 {
                     mediaUploadUncertain=true;
                     e.AfterCover=SaveImage(api,game.Id,cover);
@@ -182,7 +201,7 @@ namespace SmartMetadataMatcher
                     mediaUploadUncertain=false;
                     e.ChangedCover=true;
                 }
-                if((draft==null || draft.Icon) && MetadataPlan.Missing(game.Icon) && MetadataPlan.LooksLikeJpeg(icon))
+                if(addIcon)
                 {
                     mediaUploadUncertain=true;
                     e.AfterIcon=SaveImage(api,game.Id,icon);
@@ -191,7 +210,7 @@ namespace SmartMetadataMatcher
                     mediaUploadUncertain=false;
                     e.ChangedIcon=true;
                 }
-                if((draft==null || draft.Background) && MetadataPlan.Missing(game.BackgroundImage) && MetadataPlan.LooksLikeJpeg(background))
+                if(addBackground)
                 {
                     mediaUploadUncertain=true;
                     e.AfterBackground=SaveImage(api,game.Id,background);
@@ -204,38 +223,33 @@ namespace SmartMetadataMatcher
                 // Playnite manages shared Genre/Company/Series objects by stable IDs.
                 // Never use the catalog's generic first release year for a platform-specific
                 // ROM, because a console game's GBA port may have a different release year.
-                if((draft==null || draft.Release) && !game.ReleaseDate.HasValue && catalog.ReleaseDates!=null)
+                if(fields.Has(CatalogMissingField.Release))
                 {
-                    var years=catalog.ReleaseDates.Where(r=>r!=null && r.PlatformId==platformId &&
-                        r.Year>=1970 && r.Year<=DateTime.UtcNow.Year+5).Select(r=>r.Year).ToList();
-                    if(years.Count>0)
-                    {
-                        e.AfterRelease=new ReleaseDate(years.Min()).Serialize();
-                        e.ChangedRelease=true;
-                    }
+                    e.AfterRelease=new ReleaseDate(fields.ReleaseYear).Serialize();
+                    e.ChangedRelease=true;
                 }
-                if((draft==null || draft.Genres) && (game.GenreIds==null || game.GenreIds.Count==0) && catalog.Genres!=null && catalog.Genres.Count>0)
+                if(fields.Has(CatalogMissingField.Genres))
                 {
                     sharedReferenceWriteAttempted=true;
-                    e.AfterGenres=catalog.Genres.Select(v=>api.Database.Genres.Add(v).Id).Distinct().ToList();
+                    e.AfterGenres=fields.Genres.Select(v=>api.Database.Genres.Add(v).Id).Distinct().ToList();
                     e.ChangedGenres=e.AfterGenres.Count>0;
                 }
-                if((draft==null || draft.Developers) && (game.DeveloperIds==null || game.DeveloperIds.Count==0) && catalog.Developers!=null && catalog.Developers.Count>0)
+                if(fields.Has(CatalogMissingField.Developers))
                 {
                     sharedReferenceWriteAttempted=true;
-                    e.AfterDevelopers=catalog.Developers.Select(v=>api.Database.Companies.Add(v).Id).Distinct().ToList();
+                    e.AfterDevelopers=fields.Developers.Select(v=>api.Database.Companies.Add(v).Id).Distinct().ToList();
                     e.ChangedDevelopers=e.AfterDevelopers.Count>0;
                 }
-                if((draft==null || draft.Publishers) && (game.PublisherIds==null || game.PublisherIds.Count==0) && catalog.Publishers!=null && catalog.Publishers.Count>0)
+                if(fields.Has(CatalogMissingField.Publishers))
                 {
                     sharedReferenceWriteAttempted=true;
-                    e.AfterPublishers=catalog.Publishers.Select(v=>api.Database.Companies.Add(v).Id).Distinct().ToList();
+                    e.AfterPublishers=fields.Publishers.Select(v=>api.Database.Companies.Add(v).Id).Distinct().ToList();
                     e.ChangedPublishers=e.AfterPublishers.Count>0;
                 }
-                if((draft==null || draft.Series) && (game.SeriesIds==null || game.SeriesIds.Count==0) && catalog.SeriesNames!=null && catalog.SeriesNames.Count>0)
+                if(fields.Has(CatalogMissingField.Series))
                 {
                     sharedReferenceWriteAttempted=true;
-                    e.AfterSeries=catalog.SeriesNames.Select(v=>api.Database.Series.Add(v).Id).Distinct().ToList();
+                    e.AfterSeries=fields.Series.Select(v=>api.Database.Series.Add(v).Id).Distinct().ToList();
                     e.ChangedSeries=e.AfterSeries.Count>0;
                 }
                 if(!EnrichmentPlan.HasChanges(e))
@@ -251,7 +265,8 @@ namespace SmartMetadataMatcher
                     journal.MediaStaging.AbandonClean(e.OperationId);
                     return CatalogApplyResult.Skipped();
                 }
-                journal.Prepare(e); prepared=true;
+                prepareAttempted=true;
+                journal.Prepare(e);
                 journal.MediaStaging.HandOff(e.OperationId);
                 if(e.ChangedName) game.Name=e.AfterName;
                 if(e.ChangedSorting) game.SortingName=e.AfterSorting;
@@ -272,7 +287,8 @@ namespace SmartMetadataMatcher
             }
             catch
             {
-                if(!prepared && !noChangeAbandonAttempted)
+                if(ImportFailurePolicy.MayCleanStage(prepareAttempted,noChangeAbandonAttempted,
+                    mediaUploadUncertain,sharedReferenceWriteAttempted))
                 {
                     bool cleanupSucceeded=true;
                     foreach(var id in imported)
@@ -367,6 +383,13 @@ namespace SmartMetadataMatcher
             if(e.ChangedSeries) fields.Add("series");
             return "Updated "+String.Join(", ",fields)+". " +(e.Note??"")+" Undo available.";
         }
+        internal static bool MediaIsReferenced(IPlayniteAPI api,string mediaId)
+        {
+            return api.Database.Games.Any(g=>g!=null &&
+                (String.Equals(g.CoverImage,mediaId,StringComparison.Ordinal) ||
+                 String.Equals(g.Icon,mediaId,StringComparison.Ordinal) ||
+                 String.Equals(g.BackgroundImage,mediaId,StringComparison.Ordinal)));
+        }
         internal static string UndoLast(IPlayniteAPI api,EnrichmentJournal journal)
         {
             var e=journal.LatestOpen();
@@ -396,17 +419,14 @@ namespace SmartMetadataMatcher
             // Never delete user media. Only the newly imported IDs are considered;
             // if another game refers to an ID, the file is left in place.
             var created=new List<string>();
-            if(e.ChangedCover) created.Add(e.AfterCover);
-            if(e.ChangedIcon) created.Add(e.AfterIcon);
-            if(e.ChangedBackground) created.Add(e.AfterBackground);
+            if(e.ChangedCover && !EnrichmentPlan.IsExpected(e.AfterCover,e.BeforeCover)) created.Add(e.AfterCover);
+            if(e.ChangedIcon && !EnrichmentPlan.IsExpected(e.AfterIcon,e.BeforeIcon)) created.Add(e.AfterIcon);
+            if(e.ChangedBackground && !EnrichmentPlan.IsExpected(e.AfterBackground,e.BeforeBackground)) created.Add(e.AfterBackground);
             int failures=0;
             foreach(var mediaId in created.Where(x=>!String.IsNullOrWhiteSpace(x)).Distinct())
             {
-                bool shared=api.Database.Games.Any(g=>g!=null &&
-                    (String.Equals(g.CoverImage,mediaId,StringComparison.Ordinal) ||
-                     String.Equals(g.Icon,mediaId,StringComparison.Ordinal) ||
-                     String.Equals(g.BackgroundImage,mediaId,StringComparison.Ordinal)));
-                if(!shared) try { api.Database.RemoveFile(mediaId); } catch { failures++; }
+                if(!MediaIsReferenced(api,mediaId))
+                    try { api.Database.RemoveFile(mediaId); } catch { failures++; }
             }
             return "Restored the previous name and metadata for "+e.BeforeName+
                 (failures>0?". "+failures+" unused imported image(s) could not be cleaned up.":".");

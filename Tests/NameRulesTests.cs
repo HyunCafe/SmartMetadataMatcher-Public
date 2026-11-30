@@ -26,8 +26,45 @@ internal static class Program
     {
         if(args.Length!=0)
         {
-            if(args.Length==1 && args[0]=="--recovery-fault-matrix")
+            if(args.Length==1 && args[0]=="--stage1-matching")
+            {
+                CatalogCoreTests.Run();
+                CatalogSmartResolverTests.Run();
+                UniversalMatchingTests.Run();
+                IgdbConnectionTests.Run();
+                CatalogScanCacheTests.Run();
+                CatalogConfirmedIdentitiesTests.Run();
+            }
+            else if(args.Length==1 && args[0]=="--stage5-identity-automation")
+                Stage5IdentityAutomationTests.Run();
+            else if(args.Length==1 && args[0]=="--stage5-confirmation-recovery")
+                CatalogScanCacheTests.RunDurableConfirmationRecovery();
+            else if(args.Length==1 && args[0]=="--stage2-state")
+            {
+                CatalogScanCacheTests.RunStage2AvailabilityPublication();
+                CatalogScanCacheTests.RunStage2Availability();
+                WorkspaceTaskClassifierTests.Run();
+            }
+            else if(args.Length==1 && args[0]=="--stage2-stale-choice")
+                WorkspaceIdentityReviewTests.RunStage2StaleChoice();
+            else if(args.Length==1 && args[0]=="--stage2-replacement")
+                WorkspaceRefreshPolicyTests.RunStage2Replacement();
+            else if(args.Length==1 && args[0]=="--stage1-proof-policy")
+                CatalogScanCacheTests.RunStage1Policy();
+            else if(args.Length==1 && args[0]=="--stage3-import-safety")
+            {
+                Stage3ImportSafetyTests.Run();
+                WorkspaceBatchReviewTests.Run();
                 JournalFaultMatrixTests.Run();
+            }
+            else if(args.Length==1 && args[0]=="--recovery-fault-matrix")
+                JournalFaultMatrixTests.Run();
+            else if(args.Length==1 && args[0]=="--stage4-discovery")
+                IgdbConnectionTests.RunStage4Discovery(true);
+            else if(args.Length==1 && args[0]=="--stage4-persistence")
+                Stage4PersistenceTests.Run();
+            else if(args.Length==1 && args[0]=="--benchmark-stage4-persistence")
+                Stage4PersistenceTests.RunBenchmark();
             else if(args.Length==1 && args[0]=="--benchmark-journals")
                 JournalReplayBenchmarkTests.RunBenchmark(false);
             else if(args.Length==1 && args[0]=="--benchmark-journals-large")
@@ -90,33 +127,30 @@ internal static class Program
         CatalogImportDraftTests.Run();
         CatalogIgnoredTests.Run();
         WorkspaceIgnoreDecisionTests.Run();
+        Stage5IdentityAutomationTests.Run();
         CatalogScanCacheTests.Run();
         CatalogEnrichmentNeedsTests.Run();
-        CatalogQueueViewTests.Run();
         WorkspaceTaskClassifierTests.Run();
         WorkspaceReviewHandoffTests.Run();
-        WorkspaceReviewPreparationTests.Run();
-        WorkspaceReturnStateTests.Run();
         WorkspaceScanSelectionTests.Run();
         WorkspaceRefreshPolicyTests.Run();
         WorkspaceIdentityReviewTests.Run();
         WorkspaceLiveComparisonTests.Run();
+        WorkspaceReviewMatrixTests.Run();
         WorkspaceDraftPolicyTests.Run();
         WorkspaceBatchReviewTests.Run();
-        CatalogStrictBatchFlowTests.Run();
-        CatalogManualReviewFlowTests.Run();
         CatalogConfirmedIdentitiesTests.Run();
         CatalogMediaStagingJournalTests.Run();
         CatalogRecoveryConsistencyTests.Run();
         JournalFaultMatrixTests.Run();
+        Stage3ImportSafetyTests.Run();
         MetadataPlanTests.Run();
         EnrichmentPlanTests.Run();
         HistoryViewFilterTests.Run();
         JournalReplayBenchmarkTests.Run();
+        Stage4PersistenceTests.Run();
         EnrichmentJournalReplayTests.Run();
         EnrichmentJobPlanTests.Run();
-        CatalogBatchProgressTests.Run();
-        CatalogBatchPolicyTests.Run();
         DiagnosticCsvTests.Run();
         RenameJournalTests.Run();
         Console.WriteLine("PASS: " + checks + " focused checks. No Playnite database accessed.");

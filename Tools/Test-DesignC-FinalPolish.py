@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """Static Design C interaction/contrast checks. NOT a WPF or Playnite runtime test."""
 from pathlib import Path
+from workspace_source import read_workspace
 root=Path(__file__).resolve().parent.parent
-ui=(root/'Source'/'LibraryWorkspacePreview.cs').read_text(encoding='utf-8-sig')
+ui=read_workspace(root)
 plugin=(root/'Source'/'Plugin.cs').read_text(encoding='utf-8-sig')
 project=(root/'SmartMetadataMatcher.csproj').read_text(encoding='utf-8-sig')
 
 checks={
     'text is centered vertically in grid cells':
-        'style.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center));' in ui,
+        'wrap ? VerticalAlignment.Top : VerticalAlignment.Center' in ui,
     'cell alignment explicitly centered':
         'cellStyle.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center));' in ui,
     'row alignment explicitly centered':
-        'rowStyle.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center));' in ui,
+        'rows.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty,VerticalAlignment.Center));' in ui,
     'status glyph and caption explicitly centered':
         ui.count('SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center)') >= 3,
     'checkbox vertically centered':
@@ -28,44 +29,42 @@ checks={
         'style.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, new Binding(property)));' in ui,
     'compact status with inspector verification':
         'case WorkspaceTaskGroup.Suggestions: return "Suggested";' in ui and
-        'Live check required before applying metadata' in ui,
+        'Live check required before applying metadata' not in ui and 'detailVerification.Text = row != null && row.IdentityConflict!=null ? row.IdentityConflict' in ui,
     'single preview guidance banner':
-        'Scans save IGDB suggestions only.' in ui and
+        'noticeFrame.Visibility = recoveryBlocked || needsSetup || items.Count == 0' in ui and
         'Saved suggestions aren\'t verified changes' not in ui,
     'specific suggestion next step':
-        'row.Missing + " is missing in Playnite. Refresh this IGDB suggestion "' in ui,
+        'row.Missing + " is missing. Scan & apply checks availability automatically."' in ui,
     'specific alternative match next step':
-        'The suggested identity needs your decision.' in ui,
+        'Choose the correct release to preview available changes.' in ui,
     'singular/plural field grammar':
         'count == 1 ? " missing field" : " missing fields"' in ui,
     'no guessed verified field additions':
         '0 verified additions in this preview' not in ui and
         'Check live availability' in ui,
     'consistent button description':
-        'ActionButton("Open Classic Matcher"' in ui and
+        'Review changes...' in ui and
         'Open Classic to scan / apply' not in ui,
     'unnecessary caution stripped from inspector':
         'Potential only · no verified additions' not in ui,
     'contextual selection actions':
-        'bool canMark = highlightedRows.Any(x => x.CanMark && !x.Marked);' in ui and
-        'bool canUnmark = highlightedRows.Any(x => x.CanMark && x.Marked);' in ui and
-        'markHighlightedButton.Visibility = canMark ? Visibility.Visible : Visibility.Collapsed;' in ui and
-        'unmarkHighlightedButton.Visibility = canUnmark ? Visibility.Visible : Visibility.Collapsed;' in ui,
+        'markMenu.IsEnabled=idle && selectedRows.Any(x=>x.CanMark && !x.Marked);' in ui and
+        'unmarkMenu.IsEnabled=idle && selectedRows.Any(x=>x.CanMark && x.Marked);' in ui and
+        'savedSelectionColumn.Visibility = markedIds.Count > 0 ? Visibility.Visible : Visibility.Collapsed;' in ui,
     'mark counts and hidden counts preserved':
-        'outside this view' in ui and 'markedIds.Count + " marked"' in ui,
-    'review never available for zero marked':
-        'reviewMarksButton.IsEnabled = hasMarks;' in ui and
-        'bool hasMarks = markedIds.Count > 0;' in ui,
-    'review emphasis depends on marks':
-        'reviewMarksButton.Background = hasMarks ? Accent : Panel;' in ui,
-    'review caption reports exact count':
-        '"Review " + markedIds.Count + " marked "' in ui,
+        'outside this view' in ui and 'markedIds.Count + " saved for later"' in ui,
+    'primary action disabled for empty or oversized scope':
+        'bool selectedReady=idle && selectedCount>0 && selectedCount<=limit;' in ui,
+    'marks have no separate review action':
+        'reviewMarksButton' not in ui and 'StartSelectedWorkflow(WorkspaceScanScope.SelectedGames), true' in ui,
+    'primary caption reports exact selected mode count':
+        '(ReviewBeforeApplying ? "Review " : "Scan & apply ")+target+" ("+count+")"' in ui,
     'explicit preview selection separate from import':
         'private readonly HashSet<Guid> markedIds' in ui and
-        'Continue to Classic review' in ui and
-        'No data is imported until you' in ui,
-    'complete classic menu remains intact':
-        'new CatalogWindow(PlayniteApi, GetPluginUserDataPath()).Show()' in plugin,
+        'Review changes...' in ui and
+        'backup.IsChecked!=true' in ui,
+    'only one workspace menu entry':
+        plugin.count('yield return new MainMenuItem') == 1 and 'new CatalogWindow' not in plugin,
     'opt-in workspace remains available':
         'new LibraryWorkspacePreview(PlayniteApi, GetPluginUserDataPath()).Show()' in plugin,
     'new workspace compiled':
@@ -81,7 +80,7 @@ checks={
         all(token in ui for token in ('Key.F5', 'Key.Escape', 'Key.F', 'Key.M',
           'SelectionMode = DataGridSelectionMode.Extended')),
     'field comparison above artwork':
-        ui.index('POSSIBLE FIELD CHANGES') < ui.index('Artwork · current and suggested'),
+        ui.index('Metadata preview') < ui.index('Artwork · current and suggested'),
 }
 for label,ok in checks.items():
     if not ok: print('FAIL:', label)

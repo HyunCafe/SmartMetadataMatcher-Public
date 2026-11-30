@@ -45,11 +45,14 @@ internal static class MetadataPlanTests
             Check(MetadataPlan.IsBefore(got,"",""), "interrupted uncommitted record");
             journal.MarkUndone(e.OperationId);
             Check(journal.Pending().Count==0, "undo marker applied");
+            Check(journal.AllEntries().Single().Undone, "undone legacy entry remains visible in history");
             var e2=new MetadataEntry {OperationId=Guid.NewGuid(),GameId=Guid.NewGuid(),IgdbId=2,
                 GameName="Cover-only",BeforeDescription="existing description",AfterDescription="existing description",
                 BeforeCover="",AfterCover="cover2",ChangedCover=true};
             journal.Prepare(e2);
             got=journal.LatestPending();
+            Check(journal.AllEntries().Select(x=>x.OperationId).SequenceEqual(new[]{e2.OperationId,e.OperationId}),
+                "legacy history is newest first and includes undone records");
             Check(MetadataPlan.CanUndo(got,"new user description",got.AfterCover),
                 "undo ignores unrelated description edit");
             var file=Path.Combine(location,"metadata-journal-v1.log");

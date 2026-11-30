@@ -64,7 +64,7 @@ namespace SmartMetadataMatcher
             if (operationId == Guid.Empty) throw new ArgumentException("Missing operation ID");
             Append("U|" + operationId.ToString("N"));
         }
-        internal List<MetadataEntry> Pending()
+        internal List<MetadataEntry> AllEntries()
         {
             lock (Sync)
             {
@@ -95,8 +95,13 @@ namespace SmartMetadataMatcher
                     }
                     else throw new InvalidDataException("Unrecognized or truncated metadata journal record; refusing modifications");
                 }
-                return entries.Where(e=>!e.Undone).AsEnumerable().Reverse().ToList();
+                entries.Reverse();
+                return entries;
             }
+        }
+        internal List<MetadataEntry> Pending()
+        {
+            return AllEntries().Where(e=>!e.Undone).ToList();
         }
         internal MetadataEntry LatestPending()
         {

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Static regression for read-only Design C to Classic verified review contract."""
 from pathlib import Path
+from workspace_source import read_workspace
 import re
 root=Path(__file__).resolve().parent.parent
-ui=(root/'Source/LibraryWorkspacePreview.cs').read_text('utf8')
-classic=(root/'Source/CatalogWindow.cs').read_text('utf8')
+ui=read_workspace(root)
 contract=(root/'Source/WorkspaceReviewContract.cs').read_text('utf8')
 tests=(root/'Tests/WorkspaceBatchReviewTests.cs').read_text('utf8')
 proj=(root/'SmartMetadataMatcher.csproj').read_text('utf8')
@@ -17,23 +17,11 @@ def need(p,m):
  checks+=1
  if not p:raise AssertionError('FAIL native review transfer contract: '+m)
 for phrase in (
- 'WorkspaceReviewContract verifiedReview;',
- 'verifiedReview = WorkspaceReviewContract.Capture(plan,verifiedTargets,verifiedDetails);',
- 'classic.StageVerifiedNativeReview(verifiedReview);',
- 'classic.StageTransferredDrafts(transferDrafts);',
- 'classic.Show();',
- 'WorkspaceBatchLivePreflight.EnsureCurrent(checkedGame,current,',
- 'WorkspaceBatchLivePreflight.SameDraft(checkedGame.Draft,',
-):need(phrase in ui,'native handoff missing '+phrase)
-for phrase in (
- 'internal void StageVerifiedNativeReview(WorkspaceReviewContract reviewed)',
- 'reviewed.EnsureCurrent(id =>',
- 'ScanInput(live)',
- 'internal void StageTransferredDrafts(IEnumerable<CatalogImportDraft> incoming)',
- 'private bool ConfirmImportPlan(',
- 'private void RunBatch(',
- 'WorkspaceImportCoordinator.ApplyOne(api,enrichmentJournal,',
-):need(phrase in classic,'Classic contract missing '+phrase)
+ 'WorkspaceReviewContract.Capture(plan,verifiedTargets,verifiedDetails)',
+ 'frozen.EnsureCurrent(id=>',
+ 'frozen.EnsureSamePlan(approved.Select(',
+ 'WorkspaceBatchLivePreflight.SameDraft(target.Draft,',
+):need(phrase in ui,'native approval missing '+phrase)
 for phrase in (
  'internal sealed class WorkspaceReviewContract',
  'WorkspaceBatchLivePreflight.DetailedPlanReady(rows, verified, details)',
@@ -58,8 +46,6 @@ for phrase in ('<Compile Include="../Source/WorkspaceReviewContract.cs" Link="Wo
 for bad in ('CatalogEnrichmentWriter.ApplyOne(', 'Database.Games.Update(',
             'journal.Prepare(', 'journal.Commit(', 'MediaStaging.Begin('):
  need(bad not in contract and bad not in ui,'new writer path forbidden '+bad)
-need('StageVerifiedNativeReview(' in classic and classic.count('StageVerifiedNativeReview(')==1,
-     'single receiver required')
 versions=re.findall(r'(?m)^Version:\s*(\d+\.\d+\.\d+)\s*$',manifest)
 need(len(versions)==1 and tuple(map(int,versions[0].split('.'))) >= (0,5,42),'version wrong')
 need('AssemblyVersion("'+versions[0]+'.0")' in plugin and

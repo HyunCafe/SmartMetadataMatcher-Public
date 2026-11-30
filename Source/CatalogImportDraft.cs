@@ -16,6 +16,13 @@ namespace SmartMetadataMatcher
         internal bool Description=true, Cover=true, Icon=true, Background=true;
         internal bool Release=true, Genres=true, Developers=true, Publishers=true, Series=true;
 
+        internal static int ProviderFields(int missing,CatalogImportDraft draft)
+        {
+            return draft==null ? missing : missing & CatalogEnrichmentNeeds.Mask(
+                draft.Description && !draft.CustomDescriptionEnabled,draft.Cover,draft.Background,draft.Icon,
+                draft.Release,draft.Genres,draft.Developers,draft.Publishers,draft.Series);
+        }
+
         internal CatalogImportDraft Copy()
         {
             return (CatalogImportDraft)MemberwiseClone(); // strings and value types only

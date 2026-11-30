@@ -1,27 +1,22 @@
 #!/usr/bin/env python3
-"""Navigation and recovery guidance guards; source only, not a WPF runtime test."""
+"""Guard safe cancellation when closing the workspace or a review."""
 from pathlib import Path
-import re
-src = (Path(__file__).resolve().parents[1] / 'Source' / 'LibraryWorkspacePreview.cs').read_text(encoding='utf-8')
+from workspace_source import read_workspace
 
-def body(start, end):
-    assert start in src, 'Missing section: ' + start
-    return src.split(start, 1)[1].split(end, 1)[0]
-
-policy=body('private bool BusyForNavigation()', 'private void OpenClassic()')
-for flag in ('scanning','checkingLiveFields','checkingBatchFields','nativeApplying'):
-    assert re.search(r'\b'+flag+r'\b',policy), 'Navigation missing '+flag
-classic=body('private void OpenClassic()', 'private static void AddColumn(')
-assert classic.index('if (BusyForNavigation())') < classic.index('window.Close()')
-assert classic.index('window.Close()') < classic.index('if (window.IsVisible) return;') < classic.index('new CatalogWindow(api, dataPath).Show();')
-assert 'Switch to Classic unavailable' in classic
-closing=body('window.Closing += (sender, args) => {', 'var root = new DockPanel')
-assert 'if (!BusyForNavigation()) return;' in closing
-assert 'args.Cancel = true;' in closing
-handoff=body('var continueButton = ActionButton("Continue to Classic review"', 'var liveStatus = Label(')
-assert handoff.index('if (BusyForNavigation())') < handoff.index('dialog.Close()')
-assert handoff.index('window.Close()') < handoff.index('if (window.IsVisible) return;') < handoff.index('new CatalogWindow(api, dataPath, handoff)')
-assert 'Advanced > Inspect recovery' in src or 'Advanced > Recovery ledgers' in src
-assert 'Classic retains legacy recovery tools' in src
-assert 'Advanced > Recovery ledgers ' in src and '"(read-only); use Classic' in src
-print('PASS: focused navigation, Close-cancel and recovery-discovery source guards; WPF and import/undo remain unverified.')
+src = read_workspace(Path(__file__).resolve().parents[1])
+state = (Path(__file__).resolve().parents[1] / 'Source/WorkspaceReviewState.cs').read_text(encoding='utf-8-sig')
+busy = src.split("private bool BusyForNavigation()", 1)[1].split("private static void AddColumn", 1)[0]
+closing = src.split("window.Closing += (sender, args) => {", 1)[1].split("var root = new DockPanel", 1)[0]
+review_closing = src.split("dialog.Closing += (sender, args) => {", 1)[1].split("grid = new DataGrid", 1)[0]
+assert "scanning || checkingLiveFields || checkingBatchFields || nativeApplying" in busy
+assert closing.index("if (!BusyForNavigation()) return;") < closing.index("args.Cancel = true;")
+assert "scanOperation.Cancel();" in closing and "reviewState.Cancel();" in closing
+for activity in ("FocusedFields", "BatchFields", "Import"):
+    assert activity + ".Cancel();" in state
+assert "if (!checkingBatchFields && !nativeApplying) return;" in review_closing
+assert "args.Cancel = true;" in review_closing
+assert "reviewState.Import.Cancel()" in review_closing
+assert "reviewState.BatchFields.Cancel()" in review_closing
+assert "noticeFrame.Visibility = recoveryBlocked || needsSetup || items.Count == 0" in src
+assert "ShowWorkspaceRecoveryStatus" in src and "LegacyTitleRecovery.UndoLegacyTitleBatch" in src
+print("PASS: safe close and cancellation, visible recovery guidance, legacy action remains accessible")

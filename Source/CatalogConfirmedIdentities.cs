@@ -31,6 +31,7 @@ namespace SmartMetadataMatcher
 
     internal sealed class CatalogConfirmedIdentities
     {
+        private const int MaximumConfirmationBatch = 1000;
         private const int MaxBytes=2*1024*1024;
         private const int MaxRecords=10000;
         private readonly string path;
@@ -75,14 +76,93 @@ namespace SmartMetadataMatcher
             }
             foreach(var record in parsed)records.Add(record.Key,record.Value);
         }
-        internal bool TryMatch(Guid gameId,string gameName,string platform,long igdbId,string catalogTitle)
+        internal bool TryMatch(Guid gameId,string gameName,string platform,long igdbId,string catalogTitle,
+            IEnumerable<EnrichmentEntry> history=null)
+        {
+            ConfirmedIdentity choice;
+            if (!records.TryGetValue(gameId,out choice) || choice.IgdbId!=igdbId ||
+                !SameDisplayText(choice.CatalogTitle,catalogTitle) || !SamePlatformScope(choice.Platform,platform))
+                return false;
+            if (SameDisplayText(choice.GameName,gameName)) return true;
+            return MatchesLocalTitle(choice,gameName,history ?? new EnrichmentJournal(Path.GetDirectoryName(path),true).AllEntries(),
+                DateTime.UtcNow);
+        }
+
+        internal static bool SameDisplayText(string a,string b)
+        {
+            return a!=null && b!=null && String.Equals(
+                NormalizeDisplayText(a),NormalizeDisplayText(b),StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string NormalizeDisplayText(string text)
+        {
+            return System.Text.RegularExpressions.Regex.Replace(text.Trim()
+                .Replace('’','\'').Replace('–','-').Replace('—','-'),@"\s+"," ");
+        }
+
+        internal static bool SamePlatformScope(string a,string b)
+        {
+            if (a==b) return true;
+            var left=CatalogCore.MapPlatforms((a ?? "").Split(','));
+            return left.Length>0 && left.SequenceEqual(CatalogCore.MapPlatforms((b ?? "").Split(',')));
+        }
+
+        // The caller supplies the replay order used by the existing journal.
+        // A committed same-ID chain can carry a title change forward from an
+        // explicit decision. A rename from another ID cannot supply that proof.
+        internal static bool MatchesLocalTitle(ConfirmedIdentity choice,string title,
+            IEnumerable<EnrichmentEntry> newestFirst,DateTime now)
+        {
+            if (SameDisplayText(choice.GameName,title)) return true;
+            if (newestFirst==null) return false;
+            var history=DecisionHistory(choice,newestFirst,now).ToList();
+            if (history.Any(e=>!IsSameCatalogEntry(choice,e))) return false;
+            foreach (var entry in history.Where(e=>e.ChangedName))
+            {
+                if (!SameDisplayText(entry.AfterName,title)) return false;
+                title=entry.BeforeName;
+                if (SameDisplayText(choice.GameName,title)) return true;
+            }
+            return false;
+        }
+
+        internal static bool ProvesReleaseChange(ConfirmedIdentity choice,CatalogInput input,int previousYear,
+            IEnumerable<EnrichmentEntry> newestFirst,DateTime now)
+        {
+            if (newestFirst==null || String.IsNullOrEmpty(input.LocalReleaseValue)) return false;
+            var history=DecisionHistory(choice,newestFirst,now).ToList();
+            if (history.Any(e=>!IsSameCatalogEntry(choice,e))) return false;
+            var entry=history.FirstOrDefault(e=>e.ChangedRelease);
+            return entry!=null && String.Equals(entry.AfterRelease,input.LocalReleaseValue,StringComparison.Ordinal) &&
+                CatalogCore.YearFromRelease(entry.BeforeRelease)==previousYear;
+        }
+
+        private static IEnumerable<EnrichmentEntry> DecisionHistory(ConfirmedIdentity choice,
+            IEnumerable<EnrichmentEntry> history,DateTime now)
+        {
+            var confirmed=DateTime.Parse(choice.ConfirmedUtc,CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind);
+            return history.Where(e=>e.GameId==choice.GameId && e.Committed && !e.Undone &&
+                e.CommittedUtc>=confirmed && e.CommittedUtc<=now);
+        }
+
+        private static bool IsSameCatalogEntry(ConfirmedIdentity choice,EnrichmentEntry entry)
+        {
+            return entry.IgdbId==choice.IgdbId && SameDisplayText(entry.CatalogTitle,choice.CatalogTitle);
+        }
+        // Detached intent, not live proof. Callers cannot mutate the saved decision.
+        internal ConfirmedIdentity Get(Guid gameId)
         {
             ConfirmedIdentity record;
-            return records.TryGetValue(gameId,out record) &&
-                String.Equals(record.GameName,gameName,StringComparison.Ordinal) &&
-                String.Equals(record.Platform,platform,StringComparison.Ordinal) &&
-                record.IgdbId==igdbId &&
-                String.Equals(record.CatalogTitle,catalogTitle,StringComparison.Ordinal);
+            if (!records.TryGetValue(gameId,out record)) return null;
+            return new ConfirmedIdentity {GameId=record.GameId,GameName=record.GameName,
+                Platform=record.Platform,IgdbId=record.IgdbId,CatalogTitle=record.CatalogTitle,
+                ConfirmedUtc=record.ConfirmedUtc};
+        }
+        internal static bool SameDecision(ConfirmedIdentity a,ConfirmedIdentity b)
+        {
+            return a==null || b==null ? a==b : a.GameId==b.GameId && a.GameName==b.GameName &&
+                a.Platform==b.Platform && a.IgdbId==b.IgdbId && a.CatalogTitle==b.CatalogTitle &&
+                a.ConfirmedUtc==b.ConfirmedUtc;
         }
         internal bool Has(Guid gameId){return records.ContainsKey(gameId);}
         internal void Confirm(Guid gameId,string name,string platform,long igdbId,string title,DateTime nowUtc)
@@ -102,7 +182,7 @@ namespace SmartMetadataMatcher
         {
             if(selected==null)throw new InvalidDataException("Missing reviewed identities.");
             var incoming=selected.ToList();
-            if(incoming.Count==0 || incoming.Count>CatalogManualReviewFlow.MaxReviewedBatch)
+            if(incoming.Count==0 || incoming.Count>MaximumConfirmationBatch)
                 throw new InvalidDataException("Reviewed identity batch must contain 1-1000 games.");
             var unique=new HashSet<Guid>();
             foreach(var record in incoming)

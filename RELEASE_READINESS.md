@@ -1,22 +1,22 @@
 # Release readiness
 
-The downloadable public beta **v0.5.17-beta.1** remains available from [GitHub Releases](https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.17-beta.1). This publication candidate contains **unreleased v0.5.70 development source**. Automated local build and tests have passed; real Playnite UI/import/undo/recovery acceptance remains open. No newer binary is approved for distribution.
+**November 30, 2026 — public development source v0.5.115.** The application source and tests are the audited export of the latest development checkpoint; public build/documentation adaptations are separate. The downloadable [v0.5.17-beta.1](https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.17-beta.1) remains the only approved public package. No v0.5.115 release is published.
 
 | Evidence | Status |
 | --- | --- |
-| Earlier Windows build and full offline suite for the matching revision | Passed in maintainer-provided output; this is not a CI run for every later commit |
-| Current Windows build, offline tests and package checks | See the exact commit's [Windows CI run](https://github.com/HyunCafe/SmartMetadataMatcher-Public/actions/workflows/windows-ci.yml); a configured workflow alone is not a pass |
-| Matching generalization | Synthetic invariance and counterexample fixtures; no controlled accuracy comparison with Playnite |
-| Playnite 10 UI, installation/update and recovery for the next package | Required before publishing that package; earlier observations do not validate a new binary |
-| Large-batch interruption recovery | Not established by offline tests; controlled host testing remains open |
-| Playnite 11 compatibility | Unverified |
-| Playnite add-on listing | Not submitted; manifests remain drafts |
+| v0.5.115 development candidate Windows Release build, offline C# tests, 52 source scripts and package integrity | Passed in maintainer's Windows environment; not a claim of CI success on the new public commit |
+| Native Playnite 10 selected-scope automatic scan | 20 selected, 20 processed; one recorded import, 11 no changes, seven catalog limits, one incomplete |
+| Native identity confirmation | Earlier v0.5.113 run saved ten identities; no additional fields proposed |
+| Review-first batch writes, cancellation and supported undo on the current candidate | Pending |
+| Large-batch interruption recovery | Pending; release blocker |
+| Controlled matching accuracy benchmark and full host-path performance verification | Pending |
+| Playnite 11 compatibility and add-on listing | Unverified; submission manifests are drafts |
 
-## Next beta
+## Before distributing a new beta
 
-1. Choose the next beta version **before** building the release candidate. Update `extension.yaml`, assembly/file versions and any version-bound validation rules together; commit the intended source, then run Windows CI for that exact commit.
-2. Download the candidate artifact from that CI run. Verify its source commit, version, package inventory and SHA-256, then test **that same `.pext` file** in a disposable Playnite 10 profile: install/update, scan, review, cancel, approved import and supported undo. Record observed results and untested cases.
-3. Complete the relevant [release gates](Docs/RELEASE_GATE.md), including dependency and package review. Fixes, version changes or rebuilds create a **new candidate** requiring the relevant checks again. Passing CI does not prove host-runtime acceptance.
-4. After acceptance, tag the **tested source commit** and publish the **same verified `.pext` bytes**, checksums and evidence with accurate beta limitations. Do not silently rebuild or replace the approved artifact. Keep earlier releases unchanged.
+1. Freeze the intended version and clean public source commit. Run the Windows candidate build and verify exact package bytes and dependency provenance.
+2. Validate the same package in a disposable Playnite 10 profile with paired library and extension-data backup. Verify installation/update, exact scope, review-first, imports, cancellation and supported undo.
+3. Complete controlled interrupted-write recovery with deliberate failure cases in the disposable profile. Fix any defect and repeat the affected gates on the new candidate.
+4. Publish only the tested artifact and its checksums with accurate limitations. Preserve existing tags and release assets. See [release gates](Docs/RELEASE_GATE.md) and [runtime acceptance](Docs/DESIGN_C_RUNTIME_ACCEPTANCE.md).
 
-[Historical readiness notes](Docs/DevelopmentHistory/RELEASE_READINESS.md) preserve earlier development checkpoints. They are not the current release checklist.
+The [Windows CI workflow](.github/workflows/windows-ci.yml) provides reproducible candidate evidence, not automatic release approval. CI artifacts are experimental and expire. Historical readiness documents describe earlier versions.

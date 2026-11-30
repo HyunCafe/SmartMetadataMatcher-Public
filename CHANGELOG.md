@@ -1,3 +1,257 @@
+# Changelog
+
+> v0.5.115 is now the public development-source snapshot, not a published binary. The entries below retain their original candidate context and acceptance status; see [current release readiness](RELEASE_READINESS.md).
+
+## v0.5.115 - Direct scan selection (candidate)
+
+- Scan selected or all shown directly, with explicit eligible counts and review-first mode. No extra marking or scope change needed.
+- Saved selections across filters remain available in the context menu; they never override the chosen action. Reopen last results from the secondary action area.
+- Preserve selected IDs on reload and reject changed scope before authorization; keep exact approval and writer safeguards. Native interaction acceptance pending.
+
+## v0.5.114 - Clear review next steps (candidate)
+
+- Make enabled confirmation and review actions readable; only show actions with applicable work. Explain matching highlights separately from verified import selection.
+- Hide import checkboxes until ready changes exist. After confirming identities, show ready proposals automatically or explain why nothing can be imported and what remains.
+- Offer Done for now when there is no pending confirmation or selected import. Keep exact approval, backup, preflight, writer and recovery safeguards unchanged.
+- Native review-to-import and recovery acceptance pending.
+
+## v0.5.113 - Readable recommendations and targeted discovery (candidate)
+
+- In-grid match selectors inherit the Playnite theme; short titles and years with full evidence tooltips. Show the leading candidate and distinguish supported suggestions from unconfirmed leads.
+- Find & suggest reuses current choices, investigates missing or incomplete discovery, preserves existing pending choices and reports outstanding decisions separately from missing discovery. Full retry remains in the context menu.
+- Recommendation-only year evidence supports staggered platform releases and exact canonical original release dates. Imported dates cannot establish independent support. Automatic import policy and exact confirmation/write gates remain unchanged.
+- Native WPF and live recommendation acceptance pending.
+
+## v0.5.112 - Interactive identity review (candidate)
+
+- Multi-row Ctrl/Shift selection and context actions separate highlighting from import inclusion.
+- Ranked inline identity choices use title/alias, platform, release and Steam evidence; suggestions do not confirm identities. Explicit batch confirmation rechecks exact IDs and live snapshots before preparing metadata.
+- Keep incomplete discovery distinct from match decisions in the review matrix.
+- Native build and live acceptance pending; no automatic match policy relaxation.
+
+## v0.5.111 - Compare metadata across games (candidate)
+
+- Review proposed metadata in a full-width comparison grid. Freeze the game column while comparing release dates, genres, developers, publishers, and series. Switch to artwork and descriptions from the same view.
+- See additions, replacements, retained values, unavailable fields and incomplete checks at a glance. Inspect a game's full values, choose a compatible match, retry a check, or customize its fields when needed.
+- Find games by title or platform, select ready games from the grid, and review the exact selected batch before applying it with one backup acknowledgement.
+- Return stale games to field checking while preserving the other selections. Review completed work in the grid and open History for undo.
+
+## v0.5.110 - Review and apply in one workspace (candidate)
+
+- Use one review workspace from Scan results or Review first. Choose matches, preview verified fields, customize a game, and approve a selected batch with one backup acknowledgement.
+- Show scan and import outcomes inline. Keep detailed evidence available on demand.
+- Continue a full platform search with one bounded page. Require complete, consistent coverage before an automatic identity decision.
+- Carry compatible search leads into review. Accept a bare platform abbreviation as a title wrapper only when an independent local year matches a catalog release on the requested platform.
+
+## v0.5.109 - Investigate before asking for a decision (candidate)
+
+- Check compatible alternatives when a saved match conflicts with the local platform. Keep the saved decision. Record a completed catalog limit for the checked local context and renew it when it expires.
+- Use independent platform release years to rule out dated rivals and verify an exact alternate title through a unique Steam product link. Check derived alternate titles for additional review leads.
+- Show decisions, retries and recovery under **Next steps**, with every result under **All outcomes**. Retry one authorized game without losing the scan results.
+- Exclude platform-incompatible choices from the picker. Check a selected record or known IGDB ID and confirm it in the same window. Metadata still requires its own approval.
+
+## v0.5.108 - Recover stronger identity evidence (candidate)
+
+- Use a unique cross-checked Steam product link for unresolved exact PC titles. Require the same local and catalog identity at import.
+- Look up exact alternate titles, preserve compatible alias rivals, and offer linked collection members for review. Keep literal underscores in title queries.
+- Use structured release years for the requested platforms. Persist incomplete checks as retryable outcomes.
+
+## v0.5.107 - Bounded automation and workflow integrity (candidate)
+
+- Apply verified ready games before discovery, then commit bounded waves. Keep completed updates when a later provider read fails. Protected decisions open alternative search when selected.
+- Keep explicit alias rivals when provider rows disagree. Report definitively incompatible checked results as no compatible match. Persist incomplete candidate-field checks as retryable outcomes.
+- Reuse parsed checkpoint pages only for byte-identical files. Share selected-field rules and avoid staging an empty transaction.
+- Disable redirects and cookies on the IGDB client and share source gates between preview and CI.
+
+## v0.5.106 - Stage 5 identity and availability automation (candidate)
+
+- Recheck decisive rival evidence, recover confirmed IDs through committed journal history, verify every mapped platform, and distinguish useful metadata from bounded no-additions observations. Preserve approval, missing-only writes and recovery boundaries. Runtime acceptance remains open.
+
+## v0.5.105 - Stage 5 durable identity recovery (candidate)
+
+- Recover a compatible explicit confirmation by its saved IGDB ID when the scan cache is missing, fields change or a prior exact conflict can be rechecked. Rebuild lookup evidence only after a comparable exact provider response; retain incompatible choices and drafts. Both scan modes use the same guarded cache renewal. No matching or writer policy changes.
+- Local title/platform and known year changes remain conservative pending journal-proven identity migration. Runtime acceptance remains open.
+
+## v0.5.104 - Stage 5 date evidence and scan result cleanup
+
+- Match actual target-platform release years, including later regional or full releases. Preserve strict date contradictions, complete rival coverage and manual choices; compare known date sets for duplicate provider IDs.
+- Keep protected-choice result summaries concise with matching evidence available on demand. Clear resolved marks only; retain unresolved, incomplete and unrelated selections. Runtime acceptance remains open.
+
+## v0.5.103 - Stage 5 actionable queue and compact selection
+
+- Default to To improve using automatic eligibility; keep exceptions, complete, no-additions, ignored and all-games views accessible. Use current-condition Status labels rather than history.
+- Replace Bulk actions with a tri-state visible-game mark checkbox and selected-game context actions. Keep marks outside filters and explicit scope; compact the footer and retain review, cancel, result and authorization paths. Runtime acceptance remains open.
+
+## v0.5.102 - Stage 5 secondary action cleanup
+
+- Keep the default workspace limited to Library, Needs attention, Settings, History and the selection-to-scan action bar. Move maintenance, diagnostics and shortcuts to on-demand Settings; move legacy title undo and secondary history tools into History.
+- Integrate ignored games into the existing status filter, remove redundant context History entry and misleading static inspector status; preserve reviewed approval, explicit identity decisions, online artwork consent and recovery gates. Runtime acceptance remains open.
+
+## v0.5.101 - Stage 5 legacy workflow retirement
+
+- Always consider all supported missing fields. Keep platform/source and status filters alongside search; retain explicit scope and optional review.
+- Retire standalone limited scans, strict checks, saved-result refresh and duplicate details popup. Normal scan and reviewed preparation own verification; customization performs its exact field check automatically.
+- Compact the inspector and place the read-only field comparison within metadata customization. Preserve game-specific manual actions, recovery, history and undo. Runtime acceptance remains open.
+
+## v0.5.100 - Stage 5 unified bottom action bar
+
+- Move selection, shared scope, review mode and primary scan action into one full-width bottom bar. Remove the oversized top task card and separate list tray; keep status and cancellation visible. Hide selection controls in results. No processing or writer policy change.
+- Runtime acceptance remains open, including successful automatic imports.
+
+## v0.5.99 - Stage 5 single primary workflow
+
+- One primary scan action, with optional Review before applying mode. Marks select scope only; remove the separate marked-review button. Scoped review discovers pending games before preparing the existing reviewed import plan and leaves unresolved games for attention.
+- Preserve explicit automatic authorization, itemized reviewed approval, strict matching, missing-only automatic writes, history and recovery. Runtime acceptance remains open.
+
+## v0.5.98 - Stage 5 task-oriented workspace (runtime candidate)
+
+- Lead with automatic missing-only processing and keep review-first separate. Explicit shared scope: entire library, current filtered view, or marked games; empty selections never widen. Recheck exact automatic scope after reload before authorization.
+- Start in Library; keep Needs attention prominent, retain all status filters in one selector. Move technical field checks and custom drafts into a disclosure. Keep matching, field preparation, approval, history and writer contracts unchanged.
+- Show persistent in-workspace scan results with readable selection, direct decisions, history and return navigation. Runtime acceptance remains open, including real imports.
+
+## v0.5.97 - Stage 5 provider and write outcome accounting (integrated preview candidate)
+
+- Distinguish failed mandatory provider reads from completed matching results; do not persist failed rival lookups or create false manual decisions. Stop on systemic provider failure with affected games and unprocessed counts separated.
+- Account for uncertain commit outcomes separately and stop without automatic retry. Preserve existing journal/recovery gates. Wrap result details and disclose excluded marked games. No live write or recovery acceptance claimed.
+
+## v0.5.96 - Stage 5 shared field eligibility (development slice)
+
+- Share a pure missing-only provider field plan across exact preview, artwork preparation and the writer. Keep exact review binding, draft options, live-state preflight and journal unchanged. Blank reference values and invalid media IDs cannot authorize a field.
+- Report per-game unavailable fields and clean no-op reasons; distinguish selected incomplete checks from identity decisions. Broader run failure/recovery classification and integrated acceptance remain open.
+
+## v0.5.95 - Stage 5 protected-choice alternatives (development slice)
+
+- Investigate protected identity conflicts and stale choices inside the authorized scope without silently replacing choices. Use bounded shared discovery and show platform-compatible, relevant review leads in the existing picker; selection still requires fresh exact verification and explicit approval.
+- Preserve old confirmation until replacement cache record is saved; confirmation mismatch remains fail-closed. No changes to the automatic writer. Shared field planning, typed outcomes and integrated runtime acceptance remain open; interrupted-write recovery remains a release blocker.
+
+## v0.5.94 - Stage 5 decision-fact proof renewal (development slice)
+
+- Bind machine proofs to decision-relevant winner facts (platform, aliases, dates, type and edition lineage). Requalify prior proofs and reuse bounded discovery when facts change; treat evidence drift separately from confirmed contradictions. Verify the exact record in the reviewed strict import route as well. Preserve manual choices and the existing writer.
+- Protected-choice alternatives, field planning/outcomes and full runtime acceptance remain open. Existing Stage 3/4 deferred gates and interrupted-write recovery blocker remain open.
+
+## v0.5.93 - Stage 5 targeted candidate retrieval (development slice)
+
+- Continue saturated broad searches with bounded target-platform queries and exact/prefix rival checks. Search derived index-free leads without treating them as identity proof. Retain contradictory provider representations and abstain on material disagreement. Invalidate older machine proof policy; preserve explicit decisions.
+- Host acceptance, decision-fact proof renewal, protected-choice alternatives and unified field outcomes remain open.
+
+## v0.5.92 - Stage 5 bounded machine identity recovery (development slice)
+
+- Rediscover rejected unprotected saved identities once inside the same authorized operation; reuse existing resolver, exact pages and writer. Retain explicit manual choices and drafts. Incomplete provider identity data is not a durable contradiction.
+- Stage 5 design reconciliation: further candidate coverage and proof improvements, protected-choice alternatives, field outcomes and full-path runtime acceptance remain open. No successful automatic import established by v0.5.91. Interrupted-write recovery remains a release blocker.
+
+## v0.5.91 - Stage 5 automated identity resolution (private preview candidate)
+
+- Align exact ID, title and platform validation across confirmation and import; persist specific conflicts and route them to match correction instead of repeating blocked reviews.
+- Renew confirmed field-only stale choices internally using the same exact provider record; allow fresh strict machine-only replacement within the authorized scan. Preserve manual choices, drafts, strict evidence, missing-only writes and recovery gates.
+- Two primary scan actions; retain bounded scan and refresh under Advanced, contextual results and stop, loaded assembly version in title. Explicit correction is an identity decision, not approval to write.
+- v0.5.90 desktop launch, 25-game review-first scan, named marked scope and result return observed. Automatic writes not yet demonstrated; v0.5.91 Windows and whole-path runtime acceptance pending. Interrupted-write recovery remains a release blocker.
+
+## v0.5.90 - Stage 5 scan workflow clarity (private preview candidate)
+
+- Distinguish review-first and authorized scan-and-apply; show the eligible scope count before authorization, explain global versus marked scope and disclose protected choices excluded from the operation.
+- Show overall finished counts during automatic matching, exact checks and writes; preserve safe cancellation and retain the most recent consolidated result within the workspace session, including after opening individual games.
+- Open current game state when a result is not eligible for saved-match review. No change to write eligibility, matching rules, title policy, persistence or authorization. Mixed-library runtime acceptance remains pending.
+
+## v0.5.89 - Discovery request reuse (private preview candidate)
+
+- Reuse existing diagnostic fields for complete unresolved rival samples; retain the optional numeric-ID lookup when platform, type or platform release evidence is incomplete. Matching rules, strict proof policy, exact-ID preflight and request pacing are unchanged.
+- Compare identical mocked complete and sparse review cases at the actual resolver entry point; retain request-count and evidence-provenance regression checks. Provider multiquery remains deferred.
+- Add aggregate scope, rediscovery, cache-hit and reused-rival counts plus worker, result callback and reload-attempt timings for normal authorized scans. No user titles or credentials added to logs. Real whole-path performance remains unverified.
+
+## v0.5.88 - Batch persistence performance (private preview candidate)
+
+- Reuse exact-content-validated journal payloads, media prefixes and scan snapshots for the lifetime of an automatic or reviewed batch. Retain disk reads, recovery checks, field checks, durable flushes and isolated replay results.
+- Rev90 paired disposable 24-game persistence fixture: median 894.25 to 532.58 ms at 300 historical operations and 2712.83 to 1286.32 ms at 3000. Includes 18 durable journal commits (12 artwork), not actual Playnite database or network operations. Host end-to-end timing remains unverified.
+- Retain replay, external-change, corruption and mutable-result safety tests and the optional persistence benchmark. No change to write authorization or UI workflow.
+
+## v0.5.87 - Import failure isolation (private preview candidate)
+
+- Continue only after explicitly classified pre-write item failures and a fresh clean recovery check; stop on authorization, unexpected, journal and writer failures.
+- Treat cover, icon and background downloads consistently; disclose omitted artwork, preserve cancellation and keep missing-only writes journaled.
+- Preserve staged media when prepare or another external write is uncertain; reject unreadable journal files.
+
+## v0.5.86 - Availability state correction (private preview)
+
+- Persist completed exact-field availability from focused checks, batch review and authorized automatic scan; clear obsolete negative results when new additions are found. Reclassify the workspace without treating a cache result as permission to import.
+- Preserve confirmation conflicts for review and keep unavailable metadata out of automatic processing during the existing retry window.
+
+## v0.5.85 - Matching and metadata state (private preview)
+
+- Preserve unresolved matching rivals and expire outdated or future strict identity proof.
+- Revisit partial imports; retain explicit ignore and exact no-additions results with a seven-day retry interval.
+- Refresh saved suggestions with strict evidence and preserve confirmed identities, invalidated manual choices and drafts for review.
+
+## v0.5.84 - Scan and apply verified missing fields
+
+- Choose a named set of games and acknowledge a restorable backup to fill missing metadata and artwork in one operation. The result lists games that need judgment and opens History for undo. Review-first remains the default.
+- Verified identities survive a workspace restart for up to 24 hours. Changed identity inputs and incomplete rival searches require fresh evidence or review. Missing-field changes trigger a new field plan.
+- Share provider access across the operation, fetch exact metadata in pages and check approved field values before writing.
+
+## v0.5.83 - Bulk review from scan to approval
+
+- Reuse strict matches established during the current scan. Older suggestions still go through the existing identity checks.
+- Review exceptions together, check exact metadata in pages, and open the itemized approval automatically. A partial field check can continue with an explicitly reduced selection.
+
+## v0.5.82 - Bulk identity review
+
+- Confirm checked IGDB identities together, leave individual games out, and continue to the existing metadata approval after checking exact fields.
+- Recheck strong suggestions with the existing strict resolver when review opens, so independently verified identities can proceed without manual confirmation.
+
+## v0.5.81 - Identity review scope
+
+- Leave declined or failed identity rows out of the current review. Rebuild the remaining plan and require a fresh field check, including when one game remains.
+
+## v0.5.80 - Release candidate
+
+- Discover titles from structured ROM region, language, disc, and verification tags while retaining the original title for identity checks.
+- Report provider timeouts separately from operator cancellation.
+
+## v0.5.79 — Preserve parenthetical title words (private preview)
+
+- Require a numeric or single-letter revision identifier before removing a parenthetical revision tag from a search hint.
+
+## v0.5.78 — Scan checkpoints and IGDB sessions (private preview)
+
+- Write incremental scan checkpoints and publish the compatible v1 snapshot at the end of a scan. Keep completed checkpoints after an interruption.
+- Reuse IGDB sessions and individual discovery queries. Use one request pacing and retry policy with fresh exact-ID checks for imports.
+- Move scan presentation and review operation state into dedicated components. Keep region and revision tags and billing variants as discovery hints.
+
+## v0.5.77 — Matching and architecture maintenance (private preview)
+
+- Remove retired Classic screens, policies, and the obsolete metadata import path. Keep legacy undo and its journal formats.
+- Match platform aliases through one reference table and distinguish the standalone word “Version” from words such as “Conversion.”
+- Preserve release evidence across IGDB discovery methods and keep a bounded lookup cache. Dated Playnite games now retain their saved scan results until their local year changes.
+- Reduce matching work and replay the metadata journal once per workspace reload. Move History presentation into its own source file.
+
+## v0.5.76 — Accessible batch approval (private preview)
+
+- Give each batch approval group an accessible name with its game, platform and exact IGDB ID.
+
+## v0.5.75 — Approval table readability (private preview)
+
+- Set explicit high-contrast table headings and allow smooth scrolling through long comparison values. Align field labels with the start of their values.
+
+## v0.5.74 — One library workspace (private preview)
+
+- Retire Classic from Playnite navigation. Keep the existing matcher, import safeguards, legacy metadata and title undo, and journal recovery.
+- Make the first pending scan easier to find. Show duplicate scan actions only when they offer a different scope, and put less frequent tools under Advanced.
+- Give approval tables consistent read-only rows, wrapped values, and keyboard scrolling. Group batch changes by game and show the proposed changes directly from review.
+- Improve compact window layouts, keyboard focus, accessibility labels, and visible recovery guidance.
+
+## v0.5.73 — Preserve shared artwork during legacy undo (private preview)
+
+- Preserve imported artwork still referenced as a cover, icon, or background when undoing an earlier import.
+
+## v0.5.72 — Design C history and recovery (private preview)
+
+- Show earlier description and cover imports in History and restore them through Undo latest after newer imports have been undone.
+- Preview and approve display-title corrections for previously imported games through History. Corrections use the existing journal and preserve custom sorting names.
+- Offer undo for existing legacy title-cleanup batches in Advanced when the legacy journal is present.
+
+## v0.5.71 — SNES platform alias (private preview)
+
+- Recognize the exact Playnite platform name `Nintendo SNES` when verifying IGDB's Super Nintendo platform ID. Mixed platform labels still require review.
+
 ## v0.5.70 — Bounded review selection feedback (private preview)
 
 - Prevent bulk Mark highlighted and Mark all shown from selecting more than the existing 1000-game review limit; reject the entire over-limit action without partially changing marks.
@@ -85,7 +339,7 @@
 # 0.5.59 — Build workflow continuity update (tooling only; installed extension unchanged)
 
 - Bring the guarded preview builder into the source checkout as `Tools/Build-Preview.py` and optional `.cmd`; build, regression-test, package, checksum-check, archive lower-version previews, then directly open `.pext` on request (no Explorer/Documents popup).
-- Retain local maintainer workflow and handoff state outside public source distributions; public build instructions are in `CONTRIBUTING.md`.
+- Preserve workflow instructions in `AGENTS.md`, `Docs/DEVELOPMENT_WORKFLOW.md`, and the full-source handoff exporter, rather than only an external ZIP or chat instructions.
 - Add disposable preview-packaging regression fixtures and the pending Design C real Playnite import/undo/recovery acceptance procedure. Do not promote Classic retirement until actual host behavior is verified.
 
 # 0.5.59 — Read-only field preview and draft-editor guidance (source candidate)
