@@ -8,11 +8,52 @@ Compare IGDB candidates by title, platform, and edition. Review the matches and 
 
 `Playnite 10 Desktop` · `Windows` · `Twitch developer credentials required`
 
-> **Release status:** **v0.5.17-beta.1** remains the downloadable beta. This branch contains **unreleased v0.5.70 Design C development source**. Local Windows build, offline tests and package-integrity checks passed; **real Playnite UI, metadata import, undo and recovery acceptance remain unverified**. No v0.5.70 binary release is available.
+> **Release status (November 30, 2026):** **v0.5.17-beta.1** remains the downloadable public beta. This public branch contains **unreleased v0.5.70 Design C source**; its own native Playnite acceptance remains unverified. Newer **v0.5.115 private development** is illustrated in the [development showcase](#development-showcase) below. Neither v0.5.70 nor v0.5.115 is available as a public binary release.
 
 ![Smart Metadata Matcher 0.5.17 showing the candidate queue, proposed artwork and metadata, and update history.](Docs/readme/review-queue.png)
 
 *The v0.5.17 review queue shows candidate matches, proposed metadata, and update history. The selected entry was manually confirmed for review and still shows a platform warning.*
+
+## Development showcase
+
+**Private development checkpoint: v0.5.115 (November 30, 2026).** The current direction is an intelligent, end-to-end enrichment workflow: automate safely supported work and reserve user decisions for genuine exceptions. The following is a development showcase, not a downloadable release or a claim that the public source contains these features.
+
+![Multi-game metadata comparison grid, v0.5.111 design preview with sample data.](Docs/readme/design-v05111-game-details.png)
+
+*Design preview using fictional sample data; the multi-game grid is implemented in the newer private build.*
+
+| Development area | Current direction and progress |
+| --- | --- |
+| **Intelligent identity resolution** | Compare title, platform, edition, release dates, alternate titles and store identity evidence; distinguish ambiguous matches, catalog limitations and incomplete checks. |
+| **Direct scan selection** | Select games with Ctrl/Shift, then scan the selected games or all games shown. An optional review-first mode separates inspection from applying changes. |
+| **Interactive multi-game review** | Compare proposed field changes in rows and columns, discover and rank identity candidates, confirm choices in batches, and inspect individual games when necessary. |
+| **Safe enrichment** | Keep existing values by default on automatic scans; use exact approved scope, a shared journaled writer, History and conditional undo/recovery safeguards. |
+
+<p align="center">
+  <a href="Docs/readme/development-v05115-scan.png"><img src="Docs/readme/development-v05115-scan.png" width="100%" alt="Actual v0.5.115 runtime in Playnite with a 20-game selected scan in progress" /></a><br />
+  <sub>Native Playnite runtime: v0.5.115 direct selected-game scan.</sub>
+</p>
+
+<p align="center">
+  <a href="Docs/readme/development-v05113-matches.png"><img src="Docs/readme/development-v05113-matches.png" width="100%" alt="Actual v0.5.113 review grid with a ranked identity dropdown" /></a><br />
+  <sub>Native Playnite runtime: v0.5.113 inline identity recommendations.</sub>
+</p>
+
+<details>
+<summary><strong>Artwork and description comparison design</strong></summary>
+
+![Artwork and description comparison, v0.5.111 design preview with sample data.](Docs/readme/design-v05111-artwork.png)
+
+</details>
+
+### Validation so far
+
+- The v0.5.115 private candidate passed its native Windows build, offline C# suite, 52 source regression scripts and package-integrity checks.
+- Native testing used a real 1,367-game Playnite library. A 20-game selected-scope automatic scan completed with one recorded update, 11 no-change outcomes, seven catalog limits and one incomplete identity check. The imported metadata was inspected directly in Playnite.
+- Batch identity confirmation was observed in an earlier development build: ten identities were saved and required no further metadata import. This is not evidence of ten metadata writes.
+- Live review-first batch imports, conditional undo, cancellation and interrupted-write recovery still require acceptance. Matching coverage and platform-specific artwork remain areas for improvement. No comparative accuracy benchmark or public release claim is made.
+
+The current public beta and public source are described below. Development continues privately until the newer workflow is ready for distribution.
 
 ## What the matcher checks
 
