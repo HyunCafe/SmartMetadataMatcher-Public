@@ -49,7 +49,7 @@ namespace SmartMetadataMatcher
         private void ShowWorkspaceShortcuts()
         {
             api.Dialogs.ShowMessage(
-                "Ctrl+F: search library\nF5: reload library\nCtrl/Shift-click or Ctrl+A: select games\nCtrl+M: save selection across filters\n" +
+                "Ctrl+F: search the library or review list\nF5: reload from the library page\nCtrl/Shift-click or Ctrl+A: select games\nCtrl+M: save selection across filters\n" +
                 "Ctrl+Enter or double-click a game: review or resolve its match\n" +
                 "Esc: clear focused search\nCtrl/Shift-click: select History operations\n" +
                 "Scan selected processes only highlighted eligible games. Scan all shown uses the current filter. Scan & apply requires authorization; " +

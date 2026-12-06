@@ -1,8 +1,8 @@
 # AI-assisted engineering case study
 
-**Smart Metadata Matcher · v0.5.115 development preview · November 30, 2026**
+**Smart Metadata Matcher · v0.5.119 development source · December 6, 2026**
 
-[Project overview](../README.md) · [Source](../Source/) · [Tests](../Tests/) · [Experimental preview](https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.115-preview.1)
+[Project overview](../README.md) · [Source](../Source/) · [Tests](../Tests/) · [Earlier v0.5.115 download](https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.115-preview.1)
 
 ## The engineering problem
 
@@ -55,7 +55,9 @@ The following historical comparisons are documented in the [evaluation record](E
 
 These comparisons cover particular workloads and older versions. They do not establish population-level accuracy or v0.5.115 end-to-end throughput. The live provider comparison is a single run and latency may vary.
 
-**Current evidence:** [public Windows CI at v0.5.115 commit d8369e2](https://github.com/HyunCafe/SmartMetadataMatcher-Public/actions/runs/46514903692) succeeded; the maintainer's candidate passed the Windows build, offline C# suite, 52 source regression scripts and package integrity. A native selected-scope scan processed 20 games: one update, 11 no changes, seven catalog limits and one incomplete check. This demonstrates a real scoped import path, not a controlled accuracy benchmark. See [current readiness](../RELEASE_READINESS.md).
+**From fixture improvement to a new counterexample.** On the same 17 labeled development fixtures, v0.5.118 correctly automated six of six eligible cases, up from three, and eliminated four incorrect automatic choices. Replaying different inputs exposed a remaining problem: the plain PSP title *Final Fantasy 2* fit two editions. v0.5.119 holds that decision for review. For staged *Shadow Warrior* and *Tomb Raider* entries, the matching developer credit now explains which release leads. The 24-input replay produced nine automatic matches, two suggestions, eleven manual comparisons and two cases without a compatible match. It had no collection of original user-confirmed identities from which to estimate accuracy.
+
+A disposable database rehearsal exercised the override and approval path. After reopening the database, History agreed with three saved identities, including the user's chosen Shadow Warrior release. An excluded genre and an out-of-scope game retained their original values. The package also loaded in disposable Playnite 10.63. The complete native review walkthrough and interrupted-write recovery acceptance remain open. [Public Windows CI](https://github.com/HyunCafe/SmartMetadataMatcher-Public/actions/workflows/windows-ci.yml) · [Release readiness](../RELEASE_READINESS.md)
 
 ![Actual selected-scope scan results from v0.5.115](readme/development-v05115-results.png)
 
@@ -75,4 +77,4 @@ No claim is made that all runtime acceptance gates are complete, that the matche
 
 ## Reproduce or inspect
 
-Start with the [Windows candidate build](../Tools/Build-Candidate.ps1), [CI workflow](../.github/workflows/windows-ci.yml), [architecture and trust boundaries](ARCHITECTURE.md), [evaluation protocol](EVALUATION.md), and [release criteria](RELEASE_GATE.md). The current preview is available for experimental testing with paired backups. The repository deliberately excludes private library exports, credentials and local development state.
+Start with the [Windows candidate build](../Tools/Build-Candidate.ps1), [CI workflow](../.github/workflows/windows-ci.yml), [architecture and trust boundaries](ARCHITECTURE.md), [evaluation protocol](EVALUATION.md), and [release criteria](RELEASE_GATE.md). The public source can be built as an experimental candidate for testing with paired backups. The repository deliberately excludes private library exports, credentials and local development state.

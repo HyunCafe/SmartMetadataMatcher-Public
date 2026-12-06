@@ -56,7 +56,7 @@ internal static class WorkspaceReviewMatrixTests
         Check(WorkspaceReviewMatrix.NextInstruction(false,false,false,false,10,0,0,51,true,false,true).Contains("confirm"), "pending choices lead to confirmation");
         Check(WorkspaceReviewMatrix.NextInstruction(false,false,false,false,0,2,2,41,false,false,true).Contains("Review the included"), "ready proposals lead to review");
         Check(WorkspaceReviewMatrix.NextInstruction(false,false,true,false,0,2,2,41,false,false,false).Contains("acknowledge"), "final approval requires backup");
-        Check(WorkspaceReviewMatrix.NextInstruction(false,false,true,true,0,2,2,41,false,false,false).Contains("Apply the selected"), "acknowledged approval leads to apply");
+        Check(WorkspaceReviewMatrix.NextInstruction(false,false,true,true,0,2,2,41,false,false,false).Contains("Apply the included"), "acknowledged approval leads to apply");
         Check(WorkspaceReviewMatrix.NextInstruction(false,false,false,false,0,0,0,41,false,false,true).Contains("finish for now"), "no-change confirmation with unresolved games offers a clear exit");
         Check(WorkspaceReviewMatrix.NextInstruction(false,false,false,false,0,0,0,0,false,false,false).Contains("Review complete"), "finished review does not request another import");
         Check(WorkspaceReviewMatrix.NextInstruction(false,false,false,false,0,0,0,41,true,false,true).Contains("Unconfirmed choices are not saved"), "hidden pending choices remain discoverable");
@@ -82,6 +82,9 @@ internal static class WorkspaceReviewMatrixTests
         Check(row[CatalogMissingField.Publishers].Kind == WorkspaceReviewValueKind.Excluded &&
             row[CatalogMissingField.Publishers].Proposed == null, "draft-excluded value cannot look approved");
         Check(row[CatalogMissingField.Release].Proposed == "2005", "use target platform year displayed by the writer");
+        Check(row[CatalogMissingField.Genres].CanToggle && row[CatalogMissingField.Genres].ToggleLabel=="Exclude" &&
+            row[CatalogMissingField.Publishers].CanToggle && row[CatalogMissingField.Publishers].ToggleLabel=="Include" &&
+            !row[CatalogMissingField.Icon].CanToggle, "only eligible provider proposals have reversible inline controls");
         Check(row[CatalogMissingField.Genres].Proposed == "Adventure, Simulation, Puzzle, Visual Novel", "full provider values");
         Check(row.ChangeCount == 5, "count changes across both views, including the title");
 

@@ -25,6 +25,15 @@ internal static class WorkspaceLiveComparisonTests
     }
     internal static void Run()
     {
+        var shared=Catalog();
+        shared.PlatformIds=new List<long>{6,24};
+        var partlyVerified=WorkspaceLiveComparison.Build(Input(1|2|4),shared,123,shared.Name);
+        Check(partlyVerified.ArtworkForReview.SequenceEqual(new[]{"Cover","Background"}) &&
+            partlyVerified.PossibleAdditions==3 && partlyVerified.Fields.Single(f=>f.Field=="Cover").ProposedValue.Contains("verify platform"),
+            "automatic review holds only the missing shared images and explains their scope");
+        shared.PlatformIds.Remove(24);
+        Check(WorkspaceLiveComparison.Build(Input(1|2|4),shared,123,shared.Name).ArtworkForReview.Count==0,
+            "artwork on an exclusively matching platform remains eligible");
         var current=Input(1|2|4|8|32|64|128|256);
         var game=Catalog();
         var output=WorkspaceLiveComparison.Build(current,game,123,"Sample Game");

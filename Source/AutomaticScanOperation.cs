@@ -106,7 +106,7 @@ namespace SmartMetadataMatcher
             if (RecoveryRequired.Count>0) totals.Add(RecoveryRequired.Count+" need recovery inspection");
             if (NotProcessed(count)>0) totals.Add(NotProcessed(count)+" not processed");
             return String.Join("  ·  ",totals)+
-                (ArtworkWarnings.Count==0 ? "" : "\n"+ArtworkWarnings.Count+" updated with artwork unavailable.")+
+                (ArtworkWarnings.Count==0 ? "" : "\n"+ArtworkWarnings.Count+" updated with artwork left for review.")+
                 (StopReason==null ? "" : "\n"+StopReason);
         }
     }
@@ -493,24 +493,40 @@ namespace SmartMetadataMatcher
                                     else result.NoChange(input,comparison.UnavailableFields);
                                     continue;
                                 }
+                                // IGDB's game-level image IDs do not identify which platform they depict.
+                                var held=comparison.ArtworkForReview;
+                                CatalogImportDraft fieldLimits=null;
+                                string artworkReason=null;
+                                if (held.Count>0)
+                                {
+                                    fieldLimits=WorkspaceDraftPolicy.New(input,comparison);
+                                    foreach (var field in held) WorkspaceDraftPolicy.SetIncluded(fieldLimits,field,false);
+                                    artworkReason="Review "+String.Join(", ",held)+": IGDB lists several platforms without identifying the artwork's platform.";
+                                    if (held.Count==comparison.PossibleAdditions)
+                                    {
+                                        result.ForReview(input,artworkReason);
+                                        continue;
+                                    }
+                                }
                                 var proof=strict ? item.Saved.RestoreProof(input,id) : null;
-                                var review=WorkspaceReviewContract.MissingFields(input,exact,item.Saved,proof);
+                                var review=WorkspaceReviewContract.MissingFields(input,exact,item.Saved,proof,fieldLimits);
                                 progress(result.Progress(scope.Count,"Applying verified missing fields: "+input.Name));
                                 try
                                 {
                                     var outcome=WorkspaceNativeSingleImport.ExecuteCore(api,path,review,live,item.Before,
-                                        dispatcher,input.Id,id,exact.Name,input.Name,null,credentials.ClientId,
+                                        dispatcher,input.Id,id,exact.Name,input.Name,fieldLimits,credentials.ClientId,
                                         credentials.ClientSecret,token,strict,client,exact,false,persistence);
                                     if (outcome.NoChanges && outcome.HasOmissions)
                                         result.NotChecked(input,"Artwork not downloaded: "+outcome.OmittedArtwork);
+                                    else if (outcome.NoChanges && artworkReason!=null) result.ForReview(input,artworkReason);
                                     else if (outcome.NoChanges) result.NoChange(input,"Writer completed without changes; no journaled update.");
                                     else
                                     {
                                         result.Applied++;
                                         result.UpdatedEntries.Add(outcome.Entry);
-                                        if (outcome.HasOmissions)
+                                        if (artworkReason!=null || outcome.HasOmissions)
                                             result.ArtworkWarnings.Add(new KeyValuePair<Guid,string>(input.Id,
-                                                input.Name+" — updated; artwork omitted: "+outcome.OmittedArtwork));
+                                                input.Name+" — updated. "+artworkReason+(outcome.HasOmissions ? " Artwork omitted: "+outcome.OmittedArtwork : "")));
                                     }
                                 }
                                 catch (ImportItemUnavailableException ex)

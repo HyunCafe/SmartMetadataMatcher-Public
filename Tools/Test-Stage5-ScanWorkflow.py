@@ -27,6 +27,26 @@ def check(root):
     lookup = read('WorkspaceCatalogLookup.cs')
     batch_choices=board.split('private void ConfirmWorkspaceChoices(',1)[1].split('private void SearchWorkspaceMatch(',1)[0]
     checks = {
+        'shown recommendations use the visible set and preserve explicit choices':
+            'shownReviewGames.Where(g=>g.CanChoose && !g.DiscoveryIncomplete && g.PendingChoice==null' in board and
+            'ConfirmWorkspaceChoices(games,games.ToDictionary(g=>g.Id,g=>g.Choices.Single(c=>c.IsSuggested).Record))' in board,
+        'inline comparison edits invalidate approval and rebind the normal draft':
+            'ToggleReviewedField(((Button)sender).DataContext as ReviewGame,label)' in matrix and
+            'reviewState.SaveDraft(game.Id,WorkspaceDraftPolicy.Save(input,game.Comparison,draft,library))' in board and
+            'reviewBackup.IsChecked=false;' in board.split('private void ToggleReviewedField',1)[1].split('private void CustomizeWorkspaceReview',1)[0],
+        'shortcuts target the current page and F5 respects pending work':
+            '!ShowingScanResults ? search : null' in ui and
+            'args.Key == Key.F5 && !ShowingScanResults && !BusyForNavigation()' in ui and
+            'reviewSearch.IsKeyboardFocusWithin' in ui,
+        'Playnite game menu passes only clicked game IDs to the workspace':
+            'a.Games.Select(game => game.Id)' in read('Plugin.cs') and '.Show(ids)' in read('Plugin.cs') and
+            'if (initialSelection != null) SelectFromPlaynite(initialSelection);' in ui and
+            'table.SelectedItems.Clear();' in ui and 'Where(x => ids.Contains(x.GameId))' in ui,
+        'result inspection preserves compatible filters and stays out of next steps':
+            'if (!InScope(row, scope.SelectedIndex))' in auto and
+            'if (!table.Items.Contains(row)) search.Clear();' in auto and
+            'row.Action == ResultAction.None && current.ContainsKey(row.GameId)' in auto,
+
         'provider facts are bound when a strict discovery proof is created': 'record.ProviderFacts=CatalogSmartResolver.DecisionFacts(input,game)' in lookup and 'CatalogId,Candidate,ScannedUtc,ProviderFacts' in cache,
         'changed facts route to existing bounded rediscovery before field comparison': 0 <= worker.find('!item.Saved.MatchesProviderFacts(input,exact)') < worker.find('WorkspaceRefreshPolicy.InvalidateMachineProof(input,item.Saved)') < worker.find('pending.Enqueue(item);',worker.index('WorkspaceRefreshPolicy.InvalidateMachineProof(input,item.Saved)')) < worker.find('WorkspaceLiveComparison.Build(input,exact,id,exact.Name)'),
         'prior policy negative availability cannot suppress machine requalification': 'saved.HasCurrentPolicyBinding()' in worker and 'cached.HasCurrentPolicyBinding()' in ui,
@@ -157,6 +177,14 @@ def check(root):
             'WorkspaceReviewMatrix.ConfirmationSummary(games.Count,accepted.Count,ready,complete,outstanding)' in batch_choices and
             'if (ready>0)' in batch_choices and 'reviewView=ReviewView.Ready;' in batch_choices and
             'WorkspaceReviewMatrix.NextInstruction(' in matrix and 'reviewDone.Visibility=' in matrix,
+        'partial writes stay in review until all requested fields are resolved':
+            'if (result.Unfinished.TryGetValue(game.Id, out problem))' in board and
+            'RequireWorkspaceRecheck(game, updated ? "Updated in Playnite · " + problem : problem);' in board and
+            'else if (result.ProcessedGameIds.Contains(game.Id))' in board and
+            'with artwork unavailable' in board and 'not attempted' in board,
+        'automatic artwork omissions offer inspection of the affected game':
+            'result.ArtworkWarnings.Select(row=>new ResultRow {' in auto and
+            'Action=current.ContainsKey(row.Key) ? ResultAction.InspectGame : ResultAction.None' in auto,
         'named authorization still required': 'if (dialog.ShowDialog()!=true || backup.IsChecked!=true) return;' in auto and 'AutomaticScanOperation.Authorize(scope,true,backup.IsChecked==true)' in auto,
     }
     for label, passed in checks.items():

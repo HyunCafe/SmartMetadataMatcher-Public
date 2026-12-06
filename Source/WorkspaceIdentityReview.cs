@@ -37,10 +37,10 @@ namespace SmartMetadataMatcher
         {
             internal CatalogGame Game;
             internal IdentityPlatformFit Fit;
-            internal bool Steam, Date, Title, Conflict;
+            internal bool Steam, Date, Title, Conflict, Developer, AliasOnly, EditionConflict;
             internal double Similarity;
             internal int ContextAgreement;
-            internal string Evidence;
+            internal string Evidence, MatchingDeveloper;
             internal bool Supported { get { return Fit==IdentityPlatformFit.Compatible && !Conflict && Title && (Steam || Date); } }
         }
 
@@ -61,10 +61,11 @@ namespace SmartMetadataMatcher
                 bool date=platformDate || originalDate;
                 bool title=match.Game!=null && match.ExactTrustedTitleEvidence && !match.AliasOnlyUnrelatedTitle;
                 bool conflict=match.Game==null || match.EditionConflict || !CatalogSmartResolver.LiveIdentityCompatible(input,game);
-                bool developers=HasNameAgreement(input.ReviewDevelopers,game.Developers);
-                bool publishers=HasNameAgreement(input.ReviewPublishers,game.Publishers);
-                bool genres=HasNameAgreement(input.ReviewGenres,game.Genres);
-                return new RankedChoice {Game=game,Fit=fit,Steam=steam,Date=date,Title=title,Conflict=conflict,
+                var matchingDeveloper=FirstNameAgreement(input.ReviewDevelopers,game.Developers);
+                bool developers=matchingDeveloper!=null;
+                bool publishers=FirstNameAgreement(input.ReviewPublishers,game.Publishers)!=null;
+                bool genres=FirstNameAgreement(input.ReviewGenres,game.Genres)!=null;
+                return new RankedChoice {Game=game,Fit=fit,Developer=developers,MatchingDeveloper=matchingDeveloper,AliasOnly=match.AliasOnlyUnrelatedTitle,EditionConflict=match.EditionConflict,Steam=steam,Date=date,Title=title,Conflict=conflict,
                     Similarity=match.Score,ContextAgreement=(developers ? 2 : 0)+(publishers ? 2 : 0)+(genres ? 1 : 0),
                     Evidence=String.Join(" · ",new[]{fit==IdentityPlatformFit.Compatible ? "Platform listed" : "Platform evidence missing",
                         title ? "Exact title/alias" : "Title needs review", steam ? "Steam link" : null,
@@ -76,19 +77,27 @@ namespace SmartMetadataMatcher
                 .ThenByDescending(x=>x.ContextAgreement).ThenByDescending(x=>x.Similarity).ThenBy(x=>x.Game.Id).ToList();
         }
 
-        private static bool HasNameAgreement(IEnumerable<string> local,IEnumerable<string> catalog)
+        private static string FirstNameAgreement(IEnumerable<string> local,IEnumerable<string> catalog)
         {
             return (local??Enumerable.Empty<string>()).Where(x=>!String.IsNullOrWhiteSpace(x))
                 .Select(x=>x.Trim()).Intersect((catalog??Enumerable.Empty<string>()).Where(x=>!String.IsNullOrWhiteSpace(x))
-                .Select(x=>x.Trim()),StringComparer.OrdinalIgnoreCase).Any();
+                .Select(x=>x.Trim()),StringComparer.OrdinalIgnoreCase).FirstOrDefault();
         }
 
         // Deliberately no suggestion when another supported identity survives.
         // A suggestion is never a confirmation or import permission.
         internal static long SuggestedChoice(List<RankedChoice> ranked)
         {
-            if (ranked==null || ranked.Count==0 || !ranked[0].Supported || ranked.Count(x=>x.Supported)!=1) return 0;
-            return ranked[0].Game.Id;
+            if (ranked==null || ranked.Count==0) return 0;
+            var lead=ranked[0];
+            if (lead.Supported && ranked.Count(x=>x.Supported)==1) return lead.Game.Id;
+            // A credit distinguishes homonyms for review only when we know the rivals' credits.
+            // At the eight-lead display limit, additional same-title records may have been omitted.
+            if (ranked.Count>1 && ranked.Count<8 && lead.Developer && ranked.All(x=>x.Title && !x.Conflict &&
+                x.Fit==IdentityPlatformFit.Compatible && x.Game.Developers!=null &&
+                x.Game.Developers.Any(d=>!String.IsNullOrWhiteSpace(d))) &&
+                ranked.Skip(1).All(x=>!x.Developer && !x.Supported)) return lead.Game.Id;
+            return 0;
         }
 
         internal static bool MatchesExact(CatalogInput current, long id, string title, CatalogGame exact)

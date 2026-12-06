@@ -531,9 +531,9 @@ namespace SmartMetadataMatcher
                 "cover.image_id,screenshots.image_id,first_release_date," +
                 "game_type,version_parent,parent_game,version_title,total_rating_count," +
             "release_dates.date,release_dates.y,release_dates.platform.id,bundles,"+
-            "external_games.uid,external_games.external_game_source";
-        private const string ExactFields = IdentityFields + ",genres.name,involved_companies.company.name,"+
-            "involved_companies.developer,involved_companies.publisher,collections.name";
+            "external_games.uid,external_games.external_game_source,involved_companies.company.name,"+
+            "involved_companies.developer,involved_companies.publisher";
+        private const string ExactFields = IdentityFields + ",genres.name,collections.name";
         internal const int ExactPageSize = 50;
 
         internal Dictionary<long,CatalogGame> FetchIdentities(IEnumerable<long> ids, CancellationToken ct)
@@ -576,7 +576,12 @@ namespace SmartMetadataMatcher
         private static CatalogGame MapGame(IgdbRecord record)
         {
             var platforms = record.Platforms ?? new List<IgdbPlatform>();
+            var credits=record.InvolvedCompanies ?? new List<IgdbCompanyRelation>();
             return new CatalogGame {
+                Developers=credits.Any(c=>c==null || (c.Developer && !ValidName(c.Company))) ? new List<string>() :
+                    ReadNames(credits.Where(c=>c.Developer).Select(c=>c.Company)),
+                Publishers=credits.Any(c=>c==null || (c.Publisher && !ValidName(c.Company))) ? new List<string>() :
+                    ReadNames(credits.Where(c=>c.Publisher).Select(c=>c.Company)),
                 Id = record.Id, Name = record.Name, Summary = record.Summary,
                 GameTypeId = record.GameTypeId, VersionParentId = record.VersionParentId,
                 ParentGameId = record.ParentGameId, VersionTitle = record.VersionTitle,
@@ -630,10 +635,6 @@ namespace SmartMetadataMatcher
         {
             var game = MapGame(x);
             game.Genres = ReadNames(x.Genres);
-            game.Developers = ReadNames((x.InvolvedCompanies ?? new List<IgdbCompanyRelation>())
-                .Where(c => c != null && c.Developer && c.Company != null).Select(c => c.Company));
-            game.Publishers = ReadNames((x.InvolvedCompanies ?? new List<IgdbCompanyRelation>())
-                .Where(c => c != null && c.Publisher && c.Company != null).Select(c => c.Company));
             game.SeriesNames = ReadNames(x.Collections);
             // Omitted relations in this exact projection are treated as empty.
             // A returned relation that cannot be interpreted is incomplete.

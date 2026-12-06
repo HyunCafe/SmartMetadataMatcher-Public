@@ -22,8 +22,91 @@ internal static class CatalogSmartResolverTests
     }
     private static CatalogMatch Resolve(CatalogInput input,bool complete,params CatalogGame[] list)
     {return CatalogSmartResolver.Resolve(input,list,CatalogCore.Choose(input,list),complete);}
+    internal static void SecondPassCases(bool enforce)
+    {
+        const string title="Legends of Crystal Harbor";
+        Action<string,CatalogInput,CatalogGame[],long,long> check=(label,input,games,expectedAuto,expectedLead)=>{
+            var match=Resolve(input,true,games);
+            long chosen=CatalogCore.CanAutoPlan(match) ? match.Game.Id : 0;
+            int omitted;
+            var options=WorkspaceIdentityRules.RankOptions(input,games,new HashSet<long>(),out omitted);
+            long suggested=chosen==0 ? WorkspaceIdentityRules.SuggestedChoice(options) : 0;
+            Console.WriteLine("PASS2 {0}: auto={1} suggested={2} expected={3}/{4}",label,chosen,suggested,expectedAuto,expectedLead);
+            if(enforce) Expect(chosen==expectedAuto && suggested==expectedLead,label);
+        };
+        check("voiced Japanese kana",I("カラス"),new[]{G(501,"ガラス")},0,0);
+        check("decomposed Japanese kana",I("カ\u3099ラス"),new[]{G(501,"ガラス")},501,0);
+        check("Latin diacritic",I("Légendes du port"),new[]{G(501,"Legendes du port")},501,0);
+        var localYear=I("Crystal Harbor, The (USA)","GBA",2004);
+        localYear.LocalReleaseFromMatcher=true;
+        check("imported year is not independent",localYear,new[]{G(501,"The Crystal Harbor")},0,0);
+        check("unverified year on rival",I("Crystal Harbor, The (USA)","GBA",2004),
+            new[]{G(501,"The Crystal Harbor"),G(502,"The Crystal Harbor",24,0,0)},0,0);
+        check("regional Genesis label",I(title,"Sega Genesis"),new[]{G(501,title,29),G(502,title,32)},501,0);
+        check("numbered PlayStation label",I(title,"Sony PlayStation 1"),new[]{G(501,title,7),G(502,title,8)},501,0);
+        check("ambiguous combined platform",I(title,"Sega Genesis / Saturn"),new[]{G(501,title,29)},0,0);
+        check("dated region-tagged title",I("Crystal Harbor, The (USA)","GBA",2004),new[]{G(501,"The Crystal Harbor")},501,0);
+        check("tagged other installment",I("Crystal Harbor II, The (USA)","GBA",2004),new[]{G(501,"The Crystal Harbor III")},0,0);
+        check("explicit prototype",I(title),new[]{G(501,title+" Prototype")},0,0);
+        check("unofficial translation",I(title),new[]{G(501,title+" Fan Translation")},0,0);
+        check("ROM hack",I(title),new[]{G(501,title+" ROM Hack")},0,0);
+        var credits=I(title);credits.ReviewDevelopers=new[]{"Cedar Studio"};
+        var known=G(502,title);known.Developers=new List<string>{"Cedar Studio"};
+        var rival=G(501,title);rival.Developers=new List<string>{"North Studio"};
+        check("homonym with distinct studio",credits,new[]{rival,known},0,502);
+        rival.Developers.Clear();
+        check("homonym missing rival credits",credits,new[]{rival,known},0,0);
+        check("two incompatible rivals",I(title),new[]{G(501,title),G(502,title,32),G(503,title,6)},501,0);
+        check("same title same platform",I(title),new[]{G(501,title),G(502,title)},0,0);
+    }
+
+    private static void HomonymReviewCases()
+    {
+        var input=I("Shadow Warrior","PC (Windows)");
+        input.ReviewDevelopers=new[]{"Flying Wild Hog"};
+        var original=G(2947,input.Name,6,0,1997);
+        original.Developers=new List<string>{"3D Realms"};
+        var remake=G(6057,input.Name,6,0,2013);
+        remake.Developers=new List<string>{"Flying Wild Hog"};
+        var sequel=G(11064,"Shadow Warrior 2",6,0,2016);
+        sequel.Developers=remake.Developers;
+        var pool=new List<CatalogGame>{original,sequel,remake};
+        var discovery=Resolve(input,true,pool.ToArray());
+        var peers=CatalogSmartResolver.ReviewLeads(input,pool,discovery);
+        int skipped;
+        Expect(!CatalogCore.CanAutoPlan(discovery) && peers.Count==2 && peers.Contains(original) &&
+            WorkspaceIdentityRules.SuggestedChoice(WorkspaceIdentityRules.RankOptions(input,peers,new HashSet<long>(),out skipped))==remake.Id,
+            "review distinguishes the developer among complete homonyms while retaining the original as an override");
+        Expect(WorkspaceIdentityRules.RankOptions(input,peers,new HashSet<long>(),out skipped)[0].MatchingDeveloper=="Flying Wild Hog",
+            "the review can name the matching local developer");
+        original.Developers=remake.Developers;
+        Expect(WorkspaceIdentityRules.SuggestedChoice(WorkspaceIdentityRules.RankOptions(input,peers,new HashSet<long>(),out skipped))==0,
+            "shared developer cannot distinguish the plausible original");
+        discovery.LookupLimited=true;
+        Expect(CatalogSmartResolver.ReviewLeads(input,pool,discovery).Contains(sequel),
+            "incomplete discovery keeps the broader manual search leads");
+    }
+
     internal static void Run()
     {
+        SecondPassCases(true);
+        HomonymReviewCases();
+        var rerelease=G(380633,"Final Fantasy II",38,9,2002);
+        var anniversary=G(121717,"Final Fantasy II: 20th Anniversary Edition",38,9,2007);
+        Expect(CatalogSmartResolver.PlatformEditionRival(rerelease,anniversary,new long[]{38}) &&
+            !CatalogSmartResolver.PlatformEditionRival(rerelease,G(3,"Final Fantasy III: Anniversary Edition",38,9),new long[]{38}) &&
+            !CatalogSmartResolver.PlatformEditionRival(rerelease,G(4,anniversary.Name,6,9),new long[]{38}) &&
+            !CatalogSmartResolver.PlatformEditionRival(rerelease,G(5,anniversary.Name,38,1),new long[]{38}),
+            "a same-platform anniversary edition competes with a later port; another installment, platform or DLC does not");
+        var regionalHarbor=I("The Crystal Harbor (USA)","GBA",2004);
+        Expect(!CatalogCore.CanAutoPlan(Resolve(regionalHarbor,true,G(501,"The Crystal Harbor"),G(502,regionalHarbor.Name))),
+            "a literal catalog name and dated ROM interpretation retain both credible identities");
+        var aliasRival=G(502,"Harbor Quest");
+        aliasRival.Aliases.Add("The Crystal Harbor");
+        Expect(!CatalogCore.CanAutoPlan(Resolve(regionalHarbor,true,G(501,"The Crystal Harbor"),aliasRival)),
+            "a second provider ID publishing the regional base as an alias prevents automatic assignment");
+        Expect(!CatalogCore.CanAutoPlan(Resolve(I("Legends of Crystal Harbor"),true,G(501,"Legends of Crystal Harbor (Fan-Translation)"))),
+            "punctuation cannot conceal a fan translation qualifier");
         // Numeral normalization must preserve *identity*, not just text similarity.
         Expect(CatalogSmartResolver.Tokens("Ys 1").SequenceEqual(
             CatalogSmartResolver.Tokens("Ys I")),"Ys 1 equals Ys I");

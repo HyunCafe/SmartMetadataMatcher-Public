@@ -53,7 +53,11 @@ namespace SmartMetadataMatcher
             var pool=reviewPool ?? new List<CatalogGame>();
             var match=CatalogSmartResolver.ResolveWithExactFallback(input,found,client,token,pool);
             if (match.ReviewLeads==null && !CatalogCore.CanAutoPlan(match) && !match.NoCompatibleMatch)
-                match.ReviewLeads=CatalogSmartResolver.ReviewLeads(input,pool);
+                match.ReviewLeads=CatalogSmartResolver.ReviewLeads(input,pool,match);
+            if (match.Game!=null && match.ReviewLeads!=null && match.ReviewLeads.Count==0 &&
+                !match.LookupLimited && !match.ProviderCheckIncomplete &&
+                WorkspaceIdentityRules.CandidatePlatform(input,match.Game)==IdentityPlatformFit.Unknown)
+                match.Reason="IGDB #"+match.Game.Id+" ("+match.Game.Name+") has no verified platform for this game. "+match.Reason;
             return match;
         }
 

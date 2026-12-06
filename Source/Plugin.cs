@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Linq;
 using Playnite.SDK;
 using Playnite.SDK.Plugins;
 
@@ -8,8 +9,8 @@ using Playnite.SDK.Plugins;
 [assembly: AssemblyCompany("HyunCafe")]
 [assembly: AssemblyProduct("Smart Metadata Matcher")]
 [assembly: AssemblyDescription("Review IGDB candidates and enrich missing Playnite metadata with user approval") ]
-[assembly: AssemblyVersion("0.5.115.0")]
-[assembly: AssemblyFileVersion("0.5.115.0")]
+[assembly: AssemblyVersion("0.5.119.0")]
+[assembly: AssemblyFileVersion("0.5.119.0")]
 
 namespace SmartMetadataMatcher
 {
@@ -26,17 +27,31 @@ namespace SmartMetadataMatcher
             {
                 Description = "Open Library Workspace...",
                 MenuSection = "@Smart Metadata Matcher",
-                Action = a =>
-                {
-                    try { new LibraryWorkspacePreview(PlayniteApi, GetPluginUserDataPath()).Show(); }
-                    catch (Exception ex)
-                    {
-                        PlayniteApi.Dialogs.ShowErrorMessage(
-                            "Library Workspace could not open: " + ex.Message,
-                            "Smart Metadata Matcher");
-                    }
+                Action = a => OpenWorkspace(() =>
+                    new LibraryWorkspacePreview(PlayniteApi, GetPluginUserDataPath()).Show())
+            };
+        }
+        public override IEnumerable<GameMenuItem> GetGameMenuItems(GetGameMenuItemsArgs args)
+        {
+            if (args.Games == null || !args.Games.Any()) yield break;
+            yield return new GameMenuItem {
+                Description = "Open in Smart Metadata Matcher",
+                Action = a => {
+                    if (a.Games == null || !a.Games.Any()) return;
+                    var ids = new HashSet<Guid>(a.Games.Select(game => game.Id));
+                    OpenWorkspace(() => new LibraryWorkspacePreview(PlayniteApi, GetPluginUserDataPath()).Show(ids));
                 }
             };
+        }
+
+        private void OpenWorkspace(Action open)
+        {
+            try { open(); }
+            catch (Exception ex)
+            {
+                PlayniteApi.Dialogs.ShowErrorMessage("Library Workspace could not open: " + ex.Message,
+                    "Smart Metadata Matcher");
+            }
         }
     }
 }

@@ -23,7 +23,7 @@ namespace SmartMetadataMatcher
         private string reviewQuery = "";
         private DataGrid reviewGrid;
         private ComboBox reviewScope;
-        private Button reviewInspect, reviewConfirmChoices, reviewSuggest, reviewDone;
+        private Button reviewInspect, reviewConfirmChoices, reviewShownSuggestions, reviewSuggest, reviewDone;
         private readonly HashSet<Guid> reviewHighlights = new HashSet<Guid>();
         private bool restoringReviewHighlights;
         private CheckBox reviewShownCheck;
@@ -142,7 +142,7 @@ namespace SmartMetadataMatcher
                 UpdateReviewRows();
             };
             reviewScope = ReviewPicker("Games to show", 151,
-                "All games", "Ready to apply", "Selected changes", "Need a match", "Need a check", "Finished");
+                "All games", "Ready to apply", "Included changes", "Need a match", "Need a check", "Finished");
             reviewScope.SelectedIndex = (int)reviewView;
             Grid.SetColumn(reviewScope, 1);
             toolbar.Children.Add(reviewScope);
@@ -208,10 +208,13 @@ namespace SmartMetadataMatcher
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 3, 10, 3), Foreground = Text};
             AutomationProperties.SetName(reviewBackup, "Verified restorable backup of Playnite and extension data");
             actions.Children.Add(reviewBackup);
-            reviewApply = ActionButton("Review selected", "\uE8FB", ApplyWorkspaceReview, true);
+            reviewApply = ActionButton("Review included", "\uE8FB", ApplyWorkspaceReview, true);
             actions.Children.Add(reviewApply);
             reviewConfirmChoices = ActionButton("Confirm highlighted choices", "\uE8FB", ConfirmHighlightedChoices);
             actions.Children.Insert(0, reviewConfirmChoices);
+            reviewShownSuggestions=ActionButton("Confirm shown suggestions","\uE8FB",ConfirmShownSuggestions);
+            reviewShownSuggestions.ToolTip="Confirm the suggested identities in this view. Explicit choices are separate. You review fields before applying.";
+            actions.Children.Insert(0,reviewShownSuggestions);
             reviewSuggest = ActionButton("Find & suggest", "\uE721", SuggestHighlightedChoices);
             actions.Children.Insert(0, reviewSuggest);
             reviewDone = ActionButton("Done for now", "\uE8FB", () => {
@@ -235,7 +238,7 @@ namespace SmartMetadataMatcher
                 CanUserSortColumns = false, IsSynchronizedWithCurrentItem = false,
                 EnableRowVirtualization = true, EnableColumnVirtualization = true,
                 SelectionMode = DataGridSelectionMode.Extended, SelectionUnit = DataGridSelectionUnit.FullRow,
-                RowHeight = 51, ColumnHeaderHeight = 34, FontSize = 13, Background = Panel,
+                MinRowHeight = 51, ColumnHeaderHeight = 34, FontSize = 13, Background = Panel,
                 Foreground = Text, BorderBrush = Stroke, RowStyle = SelectableRows(),
                 ColumnHeaderStyle = ReadableHeaders(), GridLinesVisibility = DataGridGridLinesVisibility.All,
                 HorizontalGridLinesBrush = SoftStroke, VerticalGridLinesBrush = SoftStroke, AlternationCount = 2};
@@ -299,14 +302,16 @@ namespace SmartMetadataMatcher
             };
             grid.PreviewMouseDoubleClick += (s, e) => {
                 var cell = FindReviewAncestor(e.OriginalSource as DependencyObject, typeof(DataGridRow)) as DataGridRow;
-                if (cell == null || FindReviewAncestor(e.OriginalSource as DependencyObject, typeof(CheckBox)) != null ||
+                if (cell == null || FindReviewAncestor(e.OriginalSource as DependencyObject, typeof(Button)) != null ||
+                    FindReviewAncestor(e.OriginalSource as DependencyObject, typeof(CheckBox)) != null ||
                     FindReviewAncestor(e.OriginalSource as DependencyObject, typeof(ComboBox)) != null) return;
                 e.Handled = true;
                 ShowReviewInspector(cell.Item as ReviewGame);
             };
             grid.PreviewKeyDown += (s, e) => {
                 var row = FindReviewAncestor(e.OriginalSource as DependencyObject, typeof(DataGridRow)) as DataGridRow;
-                if (row == null || e.Key != Key.Enter || FindReviewAncestor(e.OriginalSource as DependencyObject, typeof(ComboBox)) != null) return;
+                if (row == null || e.Key != Key.Enter || FindReviewAncestor(e.OriginalSource as DependencyObject, typeof(Button)) != null ||
+                    FindReviewAncestor(e.OriginalSource as DependencyObject, typeof(ComboBox)) != null) return;
                 e.Handled = true;
                 ShowReviewInspector(row.Item as ReviewGame);
             };
@@ -402,7 +407,7 @@ namespace SmartMetadataMatcher
             foreach (var game in reviewGrid.SelectedItems.OfType<ReviewGame>()) reviewHighlights.Add(game.Id);
             if (reviewGrid.SelectedItem != null) reviewGrid.ScrollIntoView(reviewGrid.SelectedItem);
             reviewEmpty.Text = finalReview
-                ? "No games selected. Choose games in All games to continue."
+                ? "No games included. Check ready games in All games to continue."
                 : "No games in this view.";
             reviewEmpty.Visibility = shownReviewGames.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             UpdateWorkspaceReviewActions();
@@ -423,10 +428,14 @@ namespace SmartMetadataMatcher
             int shownIncluded = eligible.Count(g => g.Included);
             int count = SelectedWorkspaceChanges().Count;
             bool finalReview = reviewView == ReviewView.Selected;
-            string label = finalReview ? "Apply " + count + (count == 1 ? " game" : " games") : "Review selected (" + count + ")";
+            string label = finalReview ? "Apply " + count + (count == 1 ? " game" : " games") : "Review included (" + count + ")";
             reviewCount.Text = shownReviewGames.Count + " shown  ·  " + reviewGrid.SelectedItems.Count + " highlighted  ·  " + count + " included";
             var highlights=reviewGrid.SelectedItems.OfType<ReviewGame>().ToList();
             int choices=highlights.Count(g=>g.CanChoose && g.PendingChoice!=null);
+            int suggested=ShownSuggestions().Count;
+            bool showSuggestions=!finalReview && !reviewDetailOpen && suggested>0;
+            SetReviewAction(reviewShownSuggestions,"\uE8FB","Confirm shown suggestions ("+suggested+")",showSuggestions && !busy,false);
+            reviewShownSuggestions.Visibility=showSuggestions ? Visibility.Visible : Visibility.Collapsed;
             bool canConfirm=!busy && !reviewDetailOpen && !finalReview && choices>0;
             bool canSuggest=!busy && !reviewDetailOpen && !finalReview && highlights.Any(g=>g.CanChoose || CanDiscoverReviewChoice(g));
             bool canReview = !busy && !reviewDetailOpen && count > 0;
@@ -589,6 +598,11 @@ namespace SmartMetadataMatcher
             placeholder.Triggers.Add(unchosen);lead.SetValue(FrameworkElement.StyleProperty,placeholder);
             choiceCell.AppendChild(lead);
             stack.AppendChild(choiceCell);
+            var why=ReviewText("DecisionDetail",11,Muted);
+            why.SetValue(TextBlock.TextWrappingProperty,TextWrapping.Wrap);
+            why.SetBinding(ToolTipService.ToolTipProperty,new Binding("LeadEvidence"));
+            why.SetBinding(UIElement.VisibilityProperty,new Binding("HasDecisionDetail") {Converter=new BooleanToVisibilityConverter()});
+            stack.AppendChild(why);
             return new DataTemplate {VisualTree = stack};
         }
 
@@ -600,7 +614,7 @@ namespace SmartMetadataMatcher
             return kind == WorkspaceReviewValueKind.Incomplete ? Warning : Muted;
         }
 
-        private static DataTemplate ReviewFieldTemplate(CatalogMissingField field)
+        private DataTemplate ReviewFieldTemplate(CatalogMissingField field)
         {
             var stack = ReviewCellStack();
             // Bind the public row properties so the virtualized cells need no converters or I/O.
@@ -626,7 +640,21 @@ namespace SmartMetadataMatcher
             cue.SetValue(FrameworkElement.StyleProperty, cueStyle);
             cue.SetBinding(ToolTipService.ToolTipProperty, new Binding(path + ".Cue"));
             stack.AppendChild(value);
-            stack.AppendChild(cue);
+            var actions=new FrameworkElementFactory(typeof(WrapPanel));
+            actions.AppendChild(cue);
+            var toggle=new FrameworkElementFactory(typeof(Button));
+            toggle.SetBinding(ContentControl.ContentProperty,new Binding(path+".ToggleLabel"));
+            toggle.SetBinding(UIElement.VisibilityProperty,new Binding(path+".CanToggle") {Converter=new BooleanToVisibilityConverter()});
+            toggle.SetValue(Control.FontSizeProperty,11.0);
+            toggle.SetValue(FrameworkElement.MarginProperty,new Thickness(5,0,0,0));
+            string label=WorkspaceReviewMatrix.Columns.Single(c=>c.Key==field).Value;
+            toggle.SetBinding(AutomationProperties.NameProperty,new Binding(path+".ToggleLabel") {StringFormat="{0} "+label});
+            toggle.AddHandler(Button.ClickEvent,new RoutedEventHandler((sender,args)=>{
+                args.Handled=true;
+                ToggleReviewedField(((Button)sender).DataContext as ReviewGame,label);
+            }));
+            actions.AppendChild(toggle);
+            stack.AppendChild(actions);
             return new DataTemplate {VisualTree = stack};
         }
 
@@ -643,7 +671,7 @@ namespace SmartMetadataMatcher
             game.Values = WorkspaceReviewMatrix.Build(game.Name,
                 local == null ? CatalogEnrichmentNeeds.AllMask : MissingMask(local),
                 field => ReadReviewValue(local, field), game.Comparison,
-                game.Stage == ReviewStage.Ready ? game.Plan.TargetTitle : null,
+                game.Stage == ReviewStage.Ready || (game.Stage==ReviewStage.Complete && !game.Updated && game.Target!=null && game.Target.Draft!=null) ? game.Plan.TargetTitle : null,
                 game.Target == null ? null : game.Target.Draft);
         }
 

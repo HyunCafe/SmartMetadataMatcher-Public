@@ -17,6 +17,7 @@ namespace SmartMetadataMatcher
         {
             var parts = new List<string>();
             if (item.ChangedName) parts.Add("Title");
+            if (item.ChangedSorting) parts.Add("Sorting title");
             if (item.ChangedDescription) parts.Add("Description");
             if (item.ChangedCover) parts.Add("Cover");
             if (item.ChangedIcon) parts.Add("Icon");
@@ -76,17 +77,21 @@ namespace SmartMetadataMatcher
             confirm.Owner=historyDialog;
             confirm.WindowStartupLocation=WindowStartupLocation.CenterOwner;
             confirm.Background=Background;
-            var body=new StackPanel {Margin=new Thickness(18)};
-            body.Children.Add(Label("Restore only the most recent imported game?", 18, Text));
-            body.Children.Add(Label("Game: " + latest.AfterName + (latest.LegacyMetadata
+            var body=new DockPanel {Margin=new Thickness(18)};
+            var footer=new StackPanel();
+            DockPanel.SetDock(footer,Dock.Bottom);
+            body.Children.Add(footer);
+            var detail=new StackPanel();
+            detail.Children.Add(Label("Undo the latest import across all History?", 18, Text));
+            detail.Children.Add(Label("Game: " + latest.AfterName + (latest.LegacyMetadata
                 ? "\nLegacy metadata record: " + latest.Fields +
                     "\n\nRestore the recorded fields or reconcile the entry if those fields already have their original values."
-                : "\nPrevious Playnite title: " + latest.BeforeName +
-                    "\n\nUndo can restore the previous imported metadata and artwork.") +
+                : (latest.BeforeName!=latest.AfterName ? "\nPrevious Playnite title: "+latest.BeforeName : "") +
+                    "\n" + latest.Fields) +
                 "\n\nNewer field edits are protected.", 12, Muted));
             var backup=new CheckBox {Content="I verified a restorable backup of my Playnite library AND extension data.",
                 IsChecked=false,Foreground=Text,Margin=new Thickness(0,14,0,12)};
-            body.Children.Add(backup);
+            footer.Children.Add(backup);
             var actions=new WrapPanel {HorizontalAlignment=HorizontalAlignment.Right};
             var undo=ActionButton("Undo latest import", "\uE7A7", ()=>confirm.DialogResult=true,true);
             undo.IsEnabled=false;
@@ -94,7 +99,8 @@ namespace SmartMetadataMatcher
             backup.Unchecked+=(s,e)=>undo.IsEnabled=false;
             actions.Children.Add(ActionButton("Cancel — no changes", "\uE8BB", ()=>confirm.DialogResult=false));
             actions.Children.Add(undo);
-            body.Children.Add(actions);
+            footer.Children.Add(actions);
+            body.Children.Add(new ScrollViewer {Content=detail,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
             confirm.Content=body;
             if (confirm.ShowDialog()!=true || backup.IsChecked!=true) return;
             if (scanning || checkingLiveFields || checkingBatchFields || nativeApplying)

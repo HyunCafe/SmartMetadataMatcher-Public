@@ -372,6 +372,7 @@ namespace SmartMetadataMatcher
         {
             var fields=new List<string>();
             if(e.ChangedName) fields.Add("name");
+            if(e.ChangedSorting) fields.Add("sorting title");
             if(e.ChangedDescription) fields.Add("description");
             if(e.ChangedCover) fields.Add("cover");
             if(e.ChangedIcon) fields.Add("icon");

@@ -26,6 +26,38 @@ namespace SmartMetadataMatcher
             try
             {
                 var result=ResolveByTitle(input,found,all,client,token,title,platforms);
+                if (CatalogCore.CanAutoPlan(result) && NeedsPlatformEditionCheck(title,result.Game,platforms))
+                {
+                    // A later port on the requested platform may coexist with a native edition.
+                    // Search the catalog spelling as well (e.g. Roman versus Arabic installment).
+                    var releases=client.SearchTitlePrefix(result.Game.Name,platforms,token);
+                    if (!CompletePrefix(releases,platforms))
+                        return Limited(result,"The platform release family could not be checked completely.");
+                    // A prefix query can return only longer names. Corroborate the base ID
+                    // in the exact-name endpoint when it was absent from the prefix page.
+                    if (!releases.Any(g=>g.Id==result.Game.Id))
+                    {
+                        bool exactComplete;
+                        var canonical=client.SearchExactTitle(result.Game.Name,token,out exactComplete);
+                        if (!exactComplete || !canonical.Any(g=>g.Id==result.Game.Id))
+                            return Limited(result,"The base release could not be corroborated by its catalog title.");
+                        releases.AddRange(canonical.Where(g=>!KnownPlatforms(g) || CatalogCore.CoversPlatforms(g.PlatformIds,platforms)));
+                    }
+                    all.AddRange(releases);
+                    if (HasConflictingRepresentations(input,all))
+                        return Limited(result,"Provider records disagree on the platform release family.");
+                    var peers=MergeCandidates(releases.Concat(new[]{result.Game})).Where(g=>g.Id!=result.Game.Id &&
+                        PlatformEditionRival(result.Game,g,platforms)).ToList();
+                    if (peers.Count>0)
+                    {
+                        result.PlausibleCandidates=new[]{result.Game}.Concat(peers).ToList();
+                        result.ReviewLeads=result.PlausibleCandidates.Take(8).ToList();
+                        result.CandidateScopeChecked=true;
+                        result.SmartAutoEvidence=false;
+                        result.MatchStatus="Review";
+                        result.Reason="Multiple releases share this title on the requested platform. Check the edition you own.";
+                    }
+                }
                 if (CatalogCore.CanAutoPlan(result)) return result;
                 bool baseTitle=!CatalogCore.HasNonBaseEditionQualifier(title) && !CatalogCore.IsTestingOnly(title);
 
@@ -174,6 +206,26 @@ namespace SmartMetadataMatcher
                     scopedComplete &= CompletePrefix(leads,platforms);
                 }
             }
+            string regional=CatalogCore.RegionBaseTitle(input.Name,input.Platform);
+            if (regional!=title && input.LocalReleaseYear>=1970 && !input.LocalReleaseFromMatcher)
+            {
+                bool regionalComplete;
+                all.AddRange(client.SearchExactTitle(regional,token,out regionalComplete));
+                var regionalRivals=client.SearchTitlePrefix(regional,platforms,token);
+                all.AddRange(regionalRivals);
+                if (!regionalComplete || BuildPrefixQuery(regional,platforms).Length==0 || !CompletePrefix(regionalRivals,platforms))
+                    return Limited(original,"The region-tagged title's rival search was incomplete.");
+                bool aliasComplete;
+                var aliasIds=client.FindExactAliasIdentities(regional,token,out aliasComplete);
+                if (!aliasComplete) return Limited(original,"The regional alternate-title check was incomplete.");
+                if (aliasIds.Count>0)
+                {
+                    var linked=client.InspectCandidateIds(aliasIds,token,true);
+                    if (linked.Count!=aliasIds.Count || linked.Any(g=>!HasExactAlias(regional,g)))
+                        return Limited(original,"The regional alternate-title links could not be verified.");
+                    all.AddRange(linked);
+                }
+            }
             bool exactComplete;
             var exact=client.SearchExactTitle(title,token,out exactComplete);
             all.AddRange(exact);
@@ -229,6 +281,27 @@ namespace SmartMetadataMatcher
                 }
             }
             return result;
+        }
+
+        private static bool NeedsPlatformEditionCheck(string title,CatalogGame winner,long[] platforms)
+        {
+            return winner!=null && (winner.GameTypeId==9 || winner.GameTypeId==11) &&
+                winner.FirstReleaseYear>0 && winner.PlatformIds!=null && winner.PlatformIds.Except(platforms).Any() &&
+                EqualTokens(Tokens(title),Tokens(winner.Name)) && platforms.All(p=>{
+                    var years=PlatformYears(winner,p);
+                    return years.Count>0 && years.Min()>winner.FirstReleaseYear;
+                });
+        }
+
+        internal static bool PlatformEditionRival(CatalogGame winner,CatalogGame candidate,long[] platforms)
+        {
+            if (KnownPlatforms(candidate) && !CatalogCore.CoversPlatforms(candidate.PlatformIds,platforms)) return false;
+            if (KnownType(candidate) && !IsPlayable(candidate,3,candidate.Name)) return false;
+            var canonical=Tokens(winner.Name);
+            if (EqualTokens(canonical,Tokens(candidate.Name))) return true;
+            var edition=Regex.Match(candidate.Name??"", @"^(?<base>.+?)(?:\s*[:–—]\s*|\s+-\s+)(?<edition>.+)$");
+            return edition.Success && EqualTokens(canonical,Tokens(edition.Groups["base"].Value)) &&
+                Regex.IsMatch(edition.Groups["edition"].Value,@"\b(edition|remaster(?:ed)?|remake)\b",RegexOptions.IgnoreCase);
         }
 
         private static bool CompletePrefix(List<CatalogGame> games,long[] platforms)
@@ -298,9 +371,12 @@ namespace SmartMetadataMatcher
         internal static List<string> Tokens(string title)
         {
             var b=new StringBuilder();
-            foreach(var c in (title??"").Normalize(NormalizationForm.FormD))
+            // Japanese voicing marks distinguish words. Recompose them before tokenization.
+            var folded=new string((title??"").Normalize(NormalizationForm.FormD).Where(c=>
+                c=='\u3099' || c=='\u309a' || CharUnicodeInfo.GetUnicodeCategory(c)!=UnicodeCategory.NonSpacingMark)
+                .ToArray()).Normalize(NormalizationForm.FormC);
+            foreach(var c in folded)
             {
-                if(CharUnicodeInfo.GetUnicodeCategory(c)==UnicodeCategory.NonSpacingMark)continue;
                 // Plus is part of some official edition identities (Ys I & II
                 // Chronicles+, N++), not interchangeable punctuation.
                 if(c=='+'){b.Append(" plus ");continue;}
@@ -423,6 +499,7 @@ namespace SmartMetadataMatcher
             }
             return false;
         }
+        private static bool IsKana(char c) {return c>='\u3041' && c<='\u30ff';}
         private static int TitleKind(string requested,string official,IEnumerable<string> aliases)
         {
             var local=Tokens(requested);var name=Tokens(official);
@@ -438,6 +515,8 @@ namespace SmartMetadataMatcher
                 if(common>=2 && common*2>=Math.Min(local.Count,name.Count) &&
                     NumericIdentityCompatible(local,name))return 2;
             }
+            // A spelling approximation must not change the Japanese reading.
+            if (!local.SelectMany(s=>s.Where(IsKana)).SequenceEqual(name.SelectMany(s=>s.Where(IsKana)))) return 0;
             // Exact token-set but different word order: e.g. Dissidia Final Fantasy.
             // Do not drop a number or edition marker to force an identity.
             if(local.Count>=3 && local.Count==name.Count &&
@@ -478,9 +557,23 @@ namespace SmartMetadataMatcher
             return game.PlatformIds!=null && game.PlatformIds.Count>0 && game.PlatformIds.All(p=>p>0);
         }
 
+        private static bool DatedRegionalIdentity(CatalogInput input,CatalogGame game)
+        {
+            if (input.LocalReleaseYear<1970 || input.LocalReleaseFromMatcher || game.GameTypeId!=0 ||
+                game.ParentGameId.GetValueOrDefault()>0 || game.VersionParentId.GetValueOrDefault()>0 ||
+                !String.IsNullOrEmpty(game.VersionTitle)) return false;
+            var regional=CatalogCore.RegionBaseTitle(input.Name,input.Platform);
+            var targets=CatalogCore.TargetPlatforms(input);
+            return regional!=CatalogCore.QueryTitle(input.Name,input.Platform) && !CatalogCore.HasEditionMarker(input.Name) &&
+                String.Equals(regional,game.Name,StringComparison.OrdinalIgnoreCase) &&
+                targets.Length>0 && !game.HasIncompleteReleaseData(targets) &&
+                targets.All(p=>PlatformYears(game,p).Contains(input.LocalReleaseYear));
+        }
+
         private static int MatchKind(CatalogInput input,CatalogGame game)
         {
             var title=CatalogCore.QueryTitle(input.Name,input.Platform);
+            if (DatedRegionalIdentity(input,game)) return 2;
             int kind=TitleKind(title,game.Name,game.Aliases);
             if (kind>0) return kind;
             var targets=CatalogCore.TargetPlatforms(input);
@@ -520,6 +613,9 @@ namespace SmartMetadataMatcher
                 (!KnownType(game) || IsPlayable(game,kind,title));
             // An exact provider alias can be a real translation even when
             // there is too little corroboration to select it automatically.
+            var regional=CatalogCore.RegionBaseTitle(input.Name,input.Platform);
+            if (regional!=title && (String.Equals(regional,game.Name,StringComparison.OrdinalIgnoreCase) ||
+                HasExactAlias(regional,game))) return !KnownType(game) || IsPlayable(game,3,regional);
             var unwrapped=DatedPlatformTitle(input,title,platforms);
             return (HasExactAlias(title,game) || (unwrapped!=title && HasExactAlias(unwrapped,game))) &&
                 NumericIdentityCompatible(Tokens(unwrapped),Tokens(game.Name)) &&
@@ -617,8 +713,17 @@ namespace SmartMetadataMatcher
                 .ThenBy(x=>x.Game.Id).Take(8).Select(x=>x.Game).ToList();
         }
 
-        internal static List<CatalogGame> ReviewLeads(CatalogInput input,List<CatalogGame> candidates)
+        internal static List<CatalogGame> ReviewLeads(CatalogInput input,List<CatalogGame> candidates,CatalogMatch discovery=null)
         {
+            // A completed rival search can distinguish exact homonyms from search hits such as sequels.
+            // Keep the broad list if even one plausible identity is an alias or lacks platform/type evidence.
+            var peers=discovery==null ? null : discovery.PlausibleCandidates;
+            var title=CatalogCore.QueryTitle(input.Name,input.Platform);
+            if (discovery!=null && discovery.CandidateScopeChecked && !discovery.LookupLimited &&
+                !discovery.ProviderCheckIncomplete && peers!=null && peers.Count>1 && peers.Count<8 &&
+                peers.All(g=>KnownType(g) && CatalogCore.CoversPlatforms(g.PlatformIds,CatalogCore.TargetPlatforms(input)) &&
+                    String.Equals(g.Name,title,StringComparison.OrdinalIgnoreCase)))
+                return peers.ToList();
             var direct=ReviewAlternatives(input,candidates);
             var discovered=CatalogCore.DiscoveryTitle(input.Name,input.Platform);
             if (String.Equals(discovered,CatalogCore.QueryTitle(input.Name,input.Platform),StringComparison.OrdinalIgnoreCase))
@@ -702,7 +807,7 @@ namespace SmartMetadataMatcher
             var title=CatalogCore.QueryTitle(input.Name,input.Platform);
             var unwrapped=DatedPlatformTitle(input,title,platforms);
             if (contenders.Any(x=>x.Kind==3 && KnownPlatforms(x.Game) && KnownType(x.Game)))
-                contenders.RemoveAll(x=>x.Kind>0 && x.Kind<3 && !HasExactAlias(title,x.Game) &&
+                contenders.RemoveAll(x=>x.Kind>0 && x.Kind<3 && !DatedRegionalIdentity(input,x.Game) && !HasExactAlias(title,x.Game) &&
                     !(unwrapped!=title && (HasExactAlias(unwrapped,x.Game) ||
                         EqualTokens(Tokens(unwrapped),Tokens(x.Game.Name)))));
             if (contenders.Count>1 && input.LocalReleaseYear>=1970 && !input.LocalReleaseFromMatcher)
@@ -739,6 +844,11 @@ namespace SmartMetadataMatcher
                 return NeedsReview(preliminary,"The remaining title or release evidence is insufficient.");
 
             var resolved=CatalogCore.Choose(input,new[]{winner.Game});
+            if (DatedRegionalIdentity(input,winner.Game))
+            {
+                resolved.EditionConflict=false;
+                resolved.Reason+="; region-tagged canonical title and independent platform release year agree";
+            }
             if (unwrapped!=title && EqualTokens(Tokens(unwrapped),Tokens(winner.Game.Name)))
                 resolved.EditionConflict=false; // literal platform suffix was checked as a separate rival
             if (resolved.Game==null || resolved.Game.Id!=winner.Game.Id || resolved.GenericTitleAmbiguity ||

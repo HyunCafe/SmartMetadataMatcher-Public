@@ -47,6 +47,7 @@ namespace SmartMetadataMatcher
             }
 
             public event PropertyChangedEventHandler PropertyChanged;
+            internal void RefreshCells() {if (PropertyChanged!=null) PropertyChanged(this,new PropertyChangedEventArgs(""));}
             internal List<CatalogGame> Leads;
             internal bool DiscoveryIncomplete, SuggestionChecked;
             public List<IdentityChoiceRow> Choices { get; set; }
@@ -58,6 +59,7 @@ namespace SmartMetadataMatcher
                     if (PropertyChanged!=null) {
                         PropertyChanged(this,new PropertyChangedEventArgs("PendingChoice"));
                         PropertyChanged(this,new PropertyChangedEventArgs("ChoiceEvidence"));
+                        PropertyChanged(this,new PropertyChangedEventArgs("DecisionDetail"));
                     }
                     if (ChoiceChanged!=null) ChoiceChanged(); }
             }
@@ -104,6 +106,10 @@ namespace SmartMetadataMatcher
                     return lead==null ? Message ?? StatusDetail : lead.EvidenceLabel;
                 }
             }
+            public string DecisionDetail {get {var lead=PendingChoice ?? (Choices==null ? null : Choices.FirstOrDefault());
+                return lead!=null ? lead.DecisionDetail : (Stage==ReviewStage.Match || DiscoveryIncomplete) ?
+                    WorkspaceReviewValue.CompactLine(Message ?? "Search for the intended title and platform.") : "";}}
+            public bool HasDecisionDetail {get {return DecisionDetail.Length!=0;}}
             public string ChoiceEvidence {get {return PendingChoice==null ? LeadEvidence : PendingChoice.EvidenceLabel;}}
             public string StatusDetail
             {
@@ -168,10 +174,12 @@ namespace SmartMetadataMatcher
                         old.Snapshot != null && old.Snapshot.Matches(api.Database.Games[item.GameId])))
                     return old;
                 List<CatalogGame> options;
+                string evidence=null;
+                if (source!=null) source.ReviewEvidence.TryGetValue(item.GameId,out evidence);
                 return new ReviewGame {Id=item.GameId,Name=item.Title,Platform=item.Platform,
                     Leads=leads!=null && leads.TryGetValue(item.GameId,out options) ? options : null,
                     DiscoveryIncomplete=incomplete && !NativeIdentityReady(item),
-                    Message=incompleteIds.Contains(item.GameId) ? source.CouldNotCheck.First(x=>x.Key==item.GameId).Value : incomplete ? item.Detail : null,
+                    Message=incompleteIds.Contains(item.GameId) ? source.CouldNotCheck.First(x=>x.Key==item.GameId).Value : evidence ?? item.Detail,
                     Stage=incomplete || NativeIdentityReady(item) ? ReviewStage.Check : ReviewStage.Match};
             }).ToList();
             reviewFocus=focus!=Guid.Empty ? focus : reviewFocus;
@@ -400,9 +408,9 @@ namespace SmartMetadataMatcher
             int omitted;
             var choices=(game.Stage==ReviewStage.Match || game.Stage==ReviewStage.Check && game.DiscoveryIncomplete) &&
                 item!=null && item.FromSaved && !reviewState.HasDraft(game.Id) && knownGames.TryGetValue(game.Id,out local) && local!=null
-                ? DisplayCandidateRows(game.Leads,ReviewRankingInput(local),new HashSet<long>(),out omitted) : new List<IdentityChoiceRow>();
+                ? DisplayCandidateRows(game.Leads,ReviewRankingInput(local),new HashSet<long>(),out omitted,game.DiscoveryIncomplete) : new List<IdentityChoiceRow>();
             if (game.Choices!=null && game.Choices.Count==choices.Count && game.Choices.Zip(choices,
-                (old,next)=>Object.ReferenceEquals(old.Record,next.Record) && old.EvidenceLabel==next.EvidenceLabel && old.IsSuggested==next.IsSuggested).All(x=>x)) return;
+                (old,next)=>Object.ReferenceEquals(old.Record,next.Record) && old.EvidenceLabel==next.EvidenceLabel && old.DecisionDetail==next.DecisionDetail && old.IsSuggested==next.IsSuggested).All(x=>x)) return;
             game.Choices=choices;
             game.PendingChoice=choices.FirstOrDefault(c=>c.Record.Id==pending);
         }
@@ -515,6 +523,19 @@ namespace SmartMetadataMatcher
             reviewMessage=SuggestionSummary(games);
             reviewFeedback.Text=reviewMessage;
             UpdateWorkspaceReviewActions();
+        }
+
+        private List<ReviewGame> ShownSuggestions()
+        {
+            return shownReviewGames.Where(g=>g.CanChoose && !g.DiscoveryIncomplete && g.PendingChoice==null &&
+                g.Choices.Any(c=>c.IsSuggested)).ToList();
+        }
+
+        private void ConfirmShownSuggestions()
+        {
+            if (BusyForNavigation() || reviewDetailOpen || reviewView==ReviewView.Selected) return;
+            var games=ShownSuggestions();
+            if (games.Count>0) ConfirmWorkspaceChoices(games,games.ToDictionary(g=>g.Id,g=>g.Choices.Single(c=>c.IsSuggested).Record));
         }
 
         private void ConfirmHighlightedChoices()
@@ -787,6 +808,44 @@ namespace SmartMetadataMatcher
             game.Message = message;
         }
 
+        private void ToggleReviewedField(ReviewGame game,string field)
+        {
+            if (game==null || BusyForNavigation() || reviewDetailOpen || game.Updated || game.Snapshot==null ||
+                (game.Stage!=ReviewStage.Ready && game.Stage!=ReviewStage.Complete) ||
+                !WorkspaceDraftPolicy.MayInclude(game.Comparison,field)) return;
+            bool included=game.Included;
+            var previousStage=game.Stage;
+            reviewBackup.IsChecked=false;
+            try
+            {
+                var item=ReviewLibraryGame(game.Id);
+                if (!game.Snapshot.Matches(api.Database.Games[game.Id]))
+                    throw new InvalidOperationException("Playnite changed. Recheck the game before editing.");
+                var input=CurrentIdentityInput(item);
+                var cache=LoadReviewCache();
+                ConfirmUnchangedLookup(input,item.CachedCatalogId,item.CachedCatalogName,cache,game.Target.CacheTimestamp);
+                var existing=CurrentDraft(item);
+                var draft=existing==null ? WorkspaceDraftPolicy.New(input,game.Comparison) : existing.Draft.Copy();
+                if (!WorkspaceBatchLivePreflight.SameDraft(existing==null ? null : existing.Draft,game.Target.Draft))
+                    throw new InvalidOperationException("The field draft changed. Reopen the comparison.");
+                if (field=="Description" && draft.CustomDescriptionEnabled) return;
+                bool enable=!WorkspaceDraftPolicy.Included(draft,field);
+                WorkspaceDraftPolicy.SetIncluded(draft,field,enable);
+                var library=api.Database.Games.Where(g=>g!=null).Select(g=>Tuple.Create(g.Id,g.Name,
+                    CatalogCore.PlatformLabel(g.Platforms==null ? null : g.Platforms.Select(p=>p.Name))));
+                reviewState.SaveDraft(game.Id,WorkspaceDraftPolicy.Save(input,game.Comparison,draft,library));
+                BindWorkspaceFields(game,item,game.Target.Exact,cache);
+                game.Included=included && game.Stage==ReviewStage.Ready;
+                reviewMessage=game.Name+" · "+field+(enable ? " included." : " excluded.");
+            }
+            catch (Exception ex) {RequireWorkspaceRecheck(game,ex.Message);reviewMessage=ex.Message;}
+            RefreshReviewValues(game);
+            game.RefreshCells();
+            reviewFeedback.Text=reviewMessage;
+            if (previousStage!=game.Stage && reviewView!=ReviewView.All) UpdateReviewRows();
+            else UpdateWorkspaceReviewActions();
+        }
+
         private void CustomizeWorkspaceReview(ReviewGame game,LibraryWorkspaceItem item)
         {
             if (BusyForNavigation() || game.Comparison == null || game.Snapshot == null) return;
@@ -804,7 +863,11 @@ namespace SmartMetadataMatcher
                 if (game.Stage == ReviewStage.Match) game.Message = ex.Message;
                 else RequireWorkspaceRecheck(game, ex.Message);
             }
-            RenderWorkspaceReview();
+            RefreshReviewValues(game);
+            game.RefreshCells();
+            reviewBackup.IsChecked=false;
+            UpdateReviewRows();
+            ShowReviewInspector(shownReviewGames.Contains(game) ? game : null);
         }
 
         private void ApplyWorkspaceReview()
@@ -812,7 +875,7 @@ namespace SmartMetadataMatcher
             if (BusyForNavigation() || reviewDetailOpen) return;
             if (reviewView != ReviewView.Selected)
             {
-                reviewMessage = "Review the exact selected games, then acknowledge the backup and apply.";
+                reviewMessage = "Review the included games and fields, then acknowledge the backup and apply.";
                 reviewFeedback.Text = reviewMessage;
                 reviewScope.SelectedIndex = (int)ReviewView.Selected;
                 reviewGrid.Focus();
@@ -839,24 +902,29 @@ namespace SmartMetadataMatcher
                 foreach (var game in selected)
                 {
                     string problem;
-                    if (result.AppliedGameIds.Contains(game.Id) || result.ProcessedGameIds.Contains(game.Id))
+                    bool updated = result.AppliedGameIds.Contains(game.Id);
+                    if (result.Unfinished.TryGetValue(game.Id, out problem))
+                    {
+                        RequireWorkspaceRecheck(game, updated ? "Updated in Playnite · " + problem : problem);
+                    }
+                    else if (result.ProcessedGameIds.Contains(game.Id))
                     {
                         game.Stage=ReviewStage.Complete;
                         game.Included=false;
-                        game.Updated = result.AppliedGameIds.Contains(game.Id);
+                        game.Updated = updated;
                         game.Comparison = game.Updated ? null : game.Comparison;
                         game.Values = null;
                         game.Message=game.Updated ? "Updated in Playnite" : "Nothing to apply";
-                        if (result.Unfinished.TryGetValue(game.Id,out problem)) game.Message+=" · "+problem;
                         if (reviewSourceResult!=null && reviewSourceResult==lastAutomaticResult) completedInReview.Add(game.Id);
                     }
-                    else if (result.Unfinished.TryGetValue(game.Id,out problem))
-                        RequireWorkspaceRecheck(game, problem);
                 }
                 reviewView = ReviewView.All;
                 reviewQuery = "";
+                int notAttempted = result.Total - result.Applied - result.Skipped - result.Failed;
                 reviewMessage=result.Applied+" updated · "+result.Skipped+" with no changes"+
                     (result.Failed>0 ? " · "+result.Failed+" incomplete" : "")+
+                    (result.ArtworkWarnings.Count>0 ? " · "+result.ArtworkWarnings.Count+" with artwork unavailable" : "")+
+                    (notAttempted>0 ? " · "+notAttempted+" not attempted" : "")+
                     (result.Canceled ? ". Stopped at your request." : "")+
                     (result.Failure==null ? "" : ". Update stopped. Open History to inspect recovery.");
                 SafeReload();

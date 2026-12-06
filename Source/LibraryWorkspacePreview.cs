@@ -2819,6 +2819,7 @@ namespace SmartMetadataMatcher
             public string EvidenceLabel {get {return Title+" · "+Year+" · "+Platform+Environment.NewLine+Relevance+" · IGDB "+Id;}}
             public string Relevance { get; set; }
             internal bool IsSuggested;
+            public string DecisionDetail { get; set; }
         }
         // Presentation order only. These labels are not matching evidence or
         // permission to import; the selected ID is always re-fetched by the service.
@@ -2833,12 +2834,22 @@ namespace SmartMetadataMatcher
             return input;
         }
         private static List<IdentityChoiceRow> DisplayCandidateRows(IEnumerable<CatalogGame> games,
-            CatalogInput local, ISet<long> rejected, out int incompatible)
+            CatalogInput local, ISet<long> rejected, out int incompatible,bool incomplete=false)
         {
             var ranked=WorkspaceIdentityRules.RankOptions(local,games,rejected,out incompatible);
-            long suggested=WorkspaceIdentityRules.SuggestedChoice(ranked);
+            long suggested=incomplete ? 0 : WorkspaceIdentityRules.SuggestedChoice(ranked);
             return ranked.Take(25).Select(x=>new IdentityChoiceRow {Record=x.Game,
                 IsSuggested=x.Game.Id==suggested,
+                DecisionDetail=incomplete ? "Search incomplete · retry before accepting a recommendation." :
+                    x.Fit==IdentityPlatformFit.Unknown ? "Platform missing · verify the release." :
+                    x.EditionConflict ? "The edition differs · verify the release." :
+                    x.AliasOnly ? "An alternate name agrees · the official title differs." :
+                    !x.Game.GameTypeId.HasValue ? "IGDB has not identified the release type." :
+                    x.Conflict && !x.Title ? "Title differs · compare the full game name." :
+                    x.Conflict ? "Title or release evidence conflicts · check the intended game." :
+                    x.Game.Id==suggested && x.Developer && !x.Supported ? "Developer agrees: "+x.MatchingDeveloper+" · confirm the release." :
+                    x.Game.Id==suggested ? (x.Steam ? "Steam link agrees" : "Release year agrees")+" · confirm the edition." :
+                    ranked.Count>1 ? "Multiple leads · compare release and platform." : "Confirm this release against your copy.",
                 Relevance=(x.Game.Id==suggested ? "Suggested · " : "Review required · ")+x.Evidence}).ToList();
         }
         private void ShowIdentitySearch()
@@ -3244,6 +3255,11 @@ namespace SmartMetadataMatcher
         }
         internal void Show()
         {
+            Show(null);
+        }
+
+        internal void Show(HashSet<Guid> initialSelection)
+        {
             window = api.Dialogs.CreateWindow(new WindowCreationOptions {ShowMinimizeButton = false});
             window.Title = "Smart Metadata Matcher — " + PreviewLabel + " · v" +
                 typeof(SmartMetadataMatcherPlugin).Assembly.GetName().Version.ToString(3);
@@ -3307,8 +3323,8 @@ namespace SmartMetadataMatcher
             taskCard.Margin=new Thickness(0,8,0,0);
             taskCard.Child=scanBar;
             var actionRow = new Grid();
+            actionRow.ColumnDefinitions.Add(new ColumnDefinition {Width=GridLength.Auto, MaxWidth=260});
             actionRow.ColumnDefinitions.Add(new ColumnDefinition {Width=new GridLength(1,GridUnitType.Star)});
-            actionRow.ColumnDefinitions.Add(new ColumnDefinition {Width=new GridLength(1.25,GridUnitType.Star)});
             markControls=new WrapPanel {VerticalAlignment=VerticalAlignment.Center};
             actionRow.Children.Add(markControls);
             var scanActions = new WrapPanel {HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Center};
@@ -3854,21 +3870,45 @@ namespace SmartMetadataMatcher
             window.PreviewKeyDown += (sender, args) => {
                 if (args.Key == Key.F && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
                 {
-                    if (ShowingWorkspaceReview && reviewSearch!=null && reviewView!=ReviewView.Selected && !reviewDetailOpen)
-                    {reviewSearch.Focus(); reviewSearch.SelectAll();}
-                    else if (!ShowingWorkspaceReview) {search.Focus(); search.SelectAll();}
-                    args.Handled = true;
+                    var target = ShowingWorkspaceReview && reviewView != ReviewView.Selected && !reviewDetailOpen
+                        ? reviewSearch : !ShowingScanResults ? search : null;
+                    if (target != null && target.IsEnabled)
+                    {
+                        target.Focus();
+                        target.SelectAll();
+                        args.Handled = true;
+                    }
                 }
                 else if (args.Key == Key.Escape && search.IsKeyboardFocusWithin && search.Text.Length > 0)
                 {search.Clear(); args.Handled = true;}
-                else if (args.Key == Key.F5) {SafeReload(); args.Handled = true;}
+                else if (args.Key == Key.Escape && ShowingWorkspaceReview && !reviewDetailOpen &&
+                    reviewSearch != null && reviewSearch.IsKeyboardFocusWithin && reviewSearch.Text.Length > 0)
+                {reviewSearch.Clear(); args.Handled = true;}
+                else if (args.Key == Key.F5 && !ShowingScanResults && !BusyForNavigation())
+                {SafeReload(); args.Handled = true;}
             };
             window.Content = root;
             scope.SelectedIndex = ImproveView;
             SafeReload();
+            if (initialSelection != null) SelectFromPlaynite(initialSelection);
             UpdateScanControls();
             window.ShowDialog();
         }
+        private void SelectFromPlaynite(HashSet<Guid> ids)
+        {
+            scope.SelectedIndex = AllGamesView;
+            restoringSelection = true;
+            try
+            {
+                table.SelectedItems.Clear();
+                foreach (var row in table.Items.OfType<LibraryWorkspaceItem>().Where(x => ids.Contains(x.GameId)))
+                    table.SelectedItems.Add(row);
+            }
+            finally { restoringSelection = false; }
+            if (table.SelectedItem != null) table.ScrollIntoView(table.SelectedItem);
+            scanStatus.Text = table.SelectedItems.Count + " of " + ids.Count + " Playnite selections shown.";
+        }
+
         private void SafeReload()
         {
             if (scanning || checkingLiveFields) return;

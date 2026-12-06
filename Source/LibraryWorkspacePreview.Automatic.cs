@@ -62,9 +62,10 @@ namespace SmartMetadataMatcher
             // A completed, excluded or unscanned row cannot enter saved-match review.
             // Reveal its current status instead of reporting a false selection error.
             ShowLibraryView();
-            scope.SelectedIndex=AllGamesView;
-            search.Clear();platformFilter.SelectedIndex=0;
-            ApplyFilter();UpdateToolbarActions();
+            if (!InScope(row, scope.SelectedIndex)) scope.SelectedIndex=AllGamesView;
+            if (!MatchesPlatformOrSource(row, platformFilter.SelectedItem as string)) platformFilter.SelectedIndex=0;
+            if (!table.Items.Contains(row)) search.Clear();
+            UpdateToolbarActions();
             table.SelectedItem=row;table.ScrollIntoView(row);table.Focus();
             scanStatus.Text=row.Title+": "+row.NextAction+". Last scan result remains available.";
         }
@@ -138,8 +139,10 @@ namespace SmartMetadataMatcher
                     GameId=row.Key,Text=row.Value,Action=completedInReview.Contains(row.Key) ? ResultAction.None :
                         result.IdentityAlternatives.ContainsKey(row.Key) && ReviewResultAction(find(row.Key))==ResultAction.Review ?
                             ResultAction.Review : RetryResultAction(find(row.Key))}))
-                .Concat(result.NoCatalogMatch.Concat(result.ArtworkWarnings).Select(row=>new ResultRow {
+                .Concat(result.NoCatalogMatch.Select(row=>new ResultRow {
                     GameId=row.Key,Text=row.Value}))
+                .Concat(result.ArtworkWarnings.Select(row=>new ResultRow {
+                    GameId=row.Key,Text=row.Value,Action=current.ContainsKey(row.Key) ? ResultAction.InspectGame : ResultAction.None}))
                 .Concat(result.UpdatedEntries.Select(entry=>new ResultRow {
                     GameId=entry.GameId,Text=entry.BeforeName+" — Updated: "+ChangedFields(entry)}))
                 .Concat(result.NoChangeDetails.Select(row=>new ResultRow {GameId=row.Key,Text=row.Value})).ToList();
@@ -182,10 +185,13 @@ namespace SmartMetadataMatcher
                     MaxHeight=150,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=evidenceText}};
             DockPanel.SetDock(evidencePanel,Dock.Bottom);root.Children.Add(evidencePanel);
             root.Children.Add(list);
+            // All outcomes can locate a game even when it needs no follow-up.
+            Func<ResultRow,ResultAction> actionFor = row => row == null ? ResultAction.None :
+                row.Action == ResultAction.None && current.ContainsKey(row.GameId) ? ResultAction.InspectGame : row.Action;
             var open=ActionButton("Review match","\uE8A7",()=>{
                 var selected=list.SelectedItem as ResultRow;
                 if (BusyForNavigation() || selected==null) return;
-                switch (selected.Action)
+                switch (actionFor(selected))
                 {
                     case ResultAction.Retry: StartAutomaticScan(selected.GameId); return;
                     case ResultAction.Recovery: ShowHistoryPreview(); return;
@@ -202,7 +208,7 @@ namespace SmartMetadataMatcher
                 evidencePanel.Visibility=available ? Visibility.Visible : Visibility.Collapsed;
                 evidenceText.Text=available ? result.ReviewEvidence[selected.GameId] : "";
                 evidencePanel.IsExpanded=false;
-                var action=selected==null ? ResultAction.None : selected.Action;
+                var action=actionFor(selected);
                 string caption=action==ResultAction.Recovery ? "Inspect recovery" :
                     action==ResultAction.Retry ? "Retry game" : action==ResultAction.InspectGame ? "View game" :
                     "Review games";

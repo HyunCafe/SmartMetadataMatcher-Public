@@ -53,6 +53,9 @@ namespace SmartMetadataMatcher
             }
         }
 
+        public bool CanToggle {get; internal set;}
+        public string ToggleLabel {get {return Kind==WorkspaceReviewValueKind.Excluded ? "Include" : "Exclude";}}
+
         internal string State
         {
             get { return Kind == WorkspaceReviewValueKind.Replace ? "Replace" : Cue.TrimStart('+', '=', ' '); }
@@ -113,8 +116,8 @@ namespace SmartMetadataMatcher
         {
             if (busy) return "Working… You can stop at the next safe point.";
             if (inspecting) return "Inspect the game, then return to the comparison.";
-            if (finalReview) return included==0 ? "No changes selected. Return to All games to select ready games." :
-                backup ? "Next: Apply the selected games. Only the reviewed changes will be submitted." :
+            if (finalReview) return included==0 ? "No changes included. Return to All games and check the ready games to include." :
+                backup ? "Next: Apply the included games. Only the reviewed changes will be submitted." :
                 "Next: Review the exact changes and acknowledge your backup to enable Apply.";
             if (chosen>0) return "Next: Check the chosen matches in the highlighted rows, then confirm them together.";
             if (included>0) return "Next: Review the included games. Checkboxes include or exclude verified metadata changes.";
@@ -160,6 +163,7 @@ namespace SmartMetadataMatcher
                     matrix.fields[column.Key] = include
                         ? new WorkspaceReviewValue(WorkspaceReviewValueKind.Add, null, checkedField.ProposedValue)
                         : new WorkspaceReviewValue(WorkspaceReviewValueKind.Excluded, null, null, "Excluded from this draft.");
+                    matrix.fields[column.Key].CanToggle=true;
                 }
                 else
                 {

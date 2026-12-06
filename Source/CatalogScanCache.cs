@@ -40,7 +40,7 @@ namespace SmartMetadataMatcher
         [DataMember(EmitDefaultValue=false)] public string NoCompatibleChoice;
 
         private const int CurrentAvailabilityPolicy=2;
-        internal const int CurrentAssessmentPolicy=5;
+        internal const int CurrentAssessmentPolicy=6;
         [DataMember(EmitDefaultValue=false)] public int AssessmentPolicy;
 
         internal bool HasRecentAssessment(DateTime now)

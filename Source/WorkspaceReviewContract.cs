@@ -164,12 +164,12 @@ namespace SmartMetadataMatcher
         }
 
         internal static WorkspaceReviewContract MissingFields(CatalogInput input,CatalogGame exact,
-            CatalogScanRecord saved,FreshStrictEvidence proof)
+            CatalogScanRecord saved,FreshStrictEvidence proof,CatalogImportDraft fieldLimits=null)
         {
             if (!WorkspaceIdentityRules.MatchesExact(input,exact.Id,saved.Candidate,exact) ||
                 saved.CatalogId != exact.Id.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 throw new InvalidOperationException("The exact identity changed during preparation.");
-            var target = WorkspaceBatchLivePreflight.Capture(input,exact.Id,exact.Name,null);
+            var target = WorkspaceBatchLivePreflight.Capture(input,exact.Id,exact.Name,fieldLimits);
             target.CacheTimestamp=saved.ScannedUtc;
             target.Proof=proof;
             target.Exact=exact;

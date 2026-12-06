@@ -27,6 +27,7 @@ namespace SmartMetadataMatcher
         internal long IgdbId;
         internal string IgdbName;
         internal readonly List<WorkspaceLiveFieldRow> Fields = new List<WorkspaceLiveFieldRow>();
+        internal readonly List<string> ArtworkForReview = new List<string>();
         internal int PossibleAdditions { get {return Fields.Count(x => x.MayAdd);} }
         internal string UnavailableFields { get { return String.Join("; ",Fields
             .Where(x=>x.Current=="Missing" && !x.MayAdd).Select(x=>x.Field+": "+x.PossibleAction)); } }
@@ -116,6 +117,8 @@ namespace SmartMetadataMatcher
             };
             var plan=new WorkspaceFieldPlan(exact,CatalogCore.TargetPlatforms(current),current.MissingMask);
             result.IncompleteMask=plan.IncompleteMask;
+            bool sharedArt=exact.PlatformIds!=null && exact.PlatformIds.Except(CatalogCore.TargetPlatforms(current)).Any();
+            string artNote=sharedArt ? " · verify platform" : "";
             bool desc = !String.IsNullOrWhiteSpace(exact.Summary);
             string summary = desc ? String.Join(" ", exact.Summary.Split(new [] {'\r','\n','\t'},
                 StringSplitOptions.RemoveEmptyEntries)).Trim() : "";
@@ -124,11 +127,14 @@ namespace SmartMetadataMatcher
                 summary.Length == 0 ? "Summary found · verify on import" : summary,
                 "Not supplied by IGDB", exact.Summary);
             Add(result,"Cover",2,plan.Has(CatalogMissingField.Cover),
-                "Image found · verify JPEG download on import", "No usable IGDB cover ID", "Catalog cover");
+                "Image found · verify JPEG download on import", "No usable IGDB cover ID", "Catalog cover"+artNote);
             Add(result,"Background",4,plan.Has(CatalogMissingField.Background),
-                "Screenshot found · verify JPEG download on import", "No usable IGDB screenshot ID", "Catalog screenshot");
+                "Screenshot found · verify JPEG download on import", "No usable IGDB screenshot ID", "Catalog screenshot"+artNote);
             Add(result,"Icon",8,plan.Has(CatalogMissingField.Icon),
-                "Cover image found · verify JPEG download on import", "No usable IGDB cover ID", "From catalog cover");
+                "Cover image found · verify JPEG download on import", "No usable IGDB cover ID", "From catalog cover"+artNote);
+            if (sharedArt)
+                result.ArtworkForReview.AddRange(result.Fields.Where(f=>f.MayAdd &&
+                    (f.Field=="Cover" || f.Field=="Background" || f.Field=="Icon")).Select(f=>f.Field));
             string year=plan.ReleaseYear.ToString(CultureInfo.InvariantCulture);
             Add(result,"Release date",16,plan.Has(CatalogMissingField.Release),
                 "Year "+year+" · verified for the selected platform scope",

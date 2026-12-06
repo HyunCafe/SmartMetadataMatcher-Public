@@ -1,13 +1,15 @@
 # Release readiness
 
-**November 30, 2026 — public development source v0.5.115.** The application source and tests are the audited export of the latest development checkpoint; public build/documentation adaptations are separate. The downloadable [v0.5.17-beta.1](https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.17-beta.1) remains available. The [v0.5.115 experimental pre-release](https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.115-preview.1) is now published with outstanding runtime limitations.
+**Public development source v0.5.119 · December 6, 2026.** The [tagged v0.5.115 preview](https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.115-preview.1) remains available. Build the current source with the [Windows candidate workflow](.github/workflows/windows-ci.yml).
 
 | Evidence | Status |
 | --- | --- |
-| v0.5.115 development candidate Windows Release build, offline C# tests, 52 source scripts and package integrity | Passed in maintainer's Windows environment; [public Windows CI also passed](https://github.com/HyunCafe/SmartMetadataMatcher-Public/actions/runs/46514903692) on commit `d8369e2` |
-| Native Playnite 10 selected-scope automatic scan | 20 selected, 20 processed; one recorded import, 11 no changes, seven catalog limits, one incomplete |
+| v0.5.119 development package | Windows build, offline C# tests and package checks passed in the maintainer’s environment. The package loaded in disposable Playnite 10.63. |
+| Mixed-batch rehearsal | The reopened database and History preserved a manual override, a field exclusion and an untouched control. |
+| Public build | See the [Windows CI result for the commit you use](https://github.com/HyunCafe/SmartMetadataMatcher-Public/actions/workflows/windows-ci.yml). |
+| Historical v0.5.115 native Playnite 10 selected-scope automatic scan | 20 selected, 20 processed; one recorded import, 11 no changes, seven catalog limits, one incomplete |
 | Native identity confirmation | Earlier v0.5.113 run saved ten identities; no additional fields proposed |
-| Review-first batch writes, cancellation and supported undo on the current candidate | Pending |
+| Native review-first click-through, cancellation and supported undo on the current candidate | Pending |
 | Large-batch interruption recovery | Pending; release blocker |
 | Controlled matching accuracy benchmark and full host-path performance verification | Pending |
 | Playnite 11 compatibility and add-on listing | Unverified; submission manifests are drafts |

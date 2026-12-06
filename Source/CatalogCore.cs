@@ -146,10 +146,19 @@ namespace SmartMetadataMatcher
             @"(?:\s*\((?:" + RomRegion + @"(?:\s*,\s*" + RomRegion + @")*|" +
             RomLanguage + @"(?:\s*,\s*" + RomLanguage + @")+|Rev(?:\s*[0-9]+[A-Z]?|\s+[A-Z])|" +
             @"Disc\s+[0-9]{1,2})\)|\s*\[!\])+\z", TitleOptions);
+        // Only a trailing region label may corroborate a dated ROM identity.
+        // Revisions, disc numbers and local modifications remain part of the title.
+        private static readonly Regex RegionSuffix = new Regex(@"\s+\(" + RomRegion + @"\)\z", TitleOptions);
+        internal static string RegionBaseTitle(string name, string platform)
+        {
+            var stripped = RegionSuffix.Replace(name ?? "", "");
+            return QueryTitle(stripped, platform);
+        }
+
         private static readonly Regex Billing = new Regex(
             @"^(?<release>.+?\b(?:remaster(?:ed)?|remake|edition))\s+(?:starring|featuring)\s+.+$", TitleOptions);
         private static readonly Regex EditionMarker = new Regex(
-            @"\b(beta|playtest|test|demo|trial|launcher|sdk|legacy|remaster(?:ed)?|remake|definitive|complete|deluxe|gold|ultimate|anniversary|collection|compilation|premium|collector(?:s)?|enhanced|special|hd|goty|dlc|expansion|redux|edition|version|director(?:s)?)\b",
+            @"\b(beta|playtest|test|demo|trial|launcher|sdk|legacy|remaster(?:ed)?|remake|definitive|complete|deluxe|gold|ultimate|anniversary|collection|compilation|premium|collector(?:s)?|enhanced|special|hd|goty|dlc|expansion|redux|edition|version|director(?:s)?|prototype|rom[\s-]+hack|fan[\s-]+translation)\b",
             TitleOptions);
 
         internal static bool HasEditionMarker(string title)
@@ -227,7 +236,7 @@ namespace SmartMetadataMatcher
             AddPlatform(aliases, 4, "n64", "nintendo64");
             AddPlatform(aliases, 5, "wii", "nintendowii");
             AddPlatform(aliases, 6, "pc", "pcwindows", "pcmicrosoftwindows", "windows", "microsoftwindows");
-            AddPlatform(aliases, 7, "ps1", "playstation", "sonyplaystation");
+            AddPlatform(aliases, 7, "ps1", "playstation", "sonyplaystation", "playstation1", "sonyplaystation1");
             AddPlatform(aliases, 8, "ps2", "playstation2", "sonyplaystation2");
             AddPlatform(aliases, 9, "ps3", "playstation3", "sonyplaystation3");
             AddPlatform(aliases, 11, "xbox", "microsoftxbox");
@@ -241,7 +250,7 @@ namespace SmartMetadataMatcher
             AddPlatform(aliases, 22, "gbc", "nintendogameboycolor", "gameboycolor");
             AddPlatform(aliases, 23, "dreamcast", "segadreamcast");
             AddPlatform(aliases, 24, "gba", "nintendogameboyadvance", "gameboyadvance");
-            AddPlatform(aliases, 29, "genesis", "segamegadrivegenesis", "segamegadrive", "megadrivegenesis", "megadrive");
+            AddPlatform(aliases, 29, "genesis", "segagenesis", "segamegadrivegenesis", "segamegadrive", "megadrivegenesis", "megadrive");
             AddPlatform(aliases, 32, "saturn", "segasaturn");
             AddPlatform(aliases, 33, "gb", "nintendogameboy", "gameboy");
             AddPlatform(aliases, 35, "gamegear", "segagamegear");
@@ -354,6 +363,7 @@ namespace SmartMetadataMatcher
             var discoveryTitle=DiscoveryTitle(name,platform);
             var discovery=FileTags.Replace(discoveryTitle, "").TrimEnd();
             add(discovery,false);
+            add(RegionBaseTitle(name,platform),false);
             // Punctuation and conjunction substitutions frequently repair provider search.
             var punctuationSource=String.Equals(discoveryTitle,discovery,StringComparison.Ordinal)?primary:discovery;
             var punctuation=CleanPunctuation(punctuationSource);

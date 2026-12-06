@@ -1,6 +1,26 @@
 # Changelog
 
-> v0.5.115 is the current public development-source snapshot and is available as an [experimental pre-release](https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.115-preview.1). The entries below retain their original candidate context; see [current release readiness](RELEASE_READINESS.md) for later acceptance evidence.
+## v0.5.119 - Same-title review
+
+- Check for competing editions before selecting a multi-platform remaster or port released later on the requested platform. A bare title can refer to either PSP release of Final Fantasy II.
+
+- When a completed search finds several games with the exact title on the selected platform, compare those identities in review. A unique matching developer can now explain a recommendation even when the broader search also returned sequels. The user still chooses whether to confirm it.
+
+## v0.5.118 - Bulk matching and field review (candidate)
+
+- Recognize Sega Genesis and numbered PlayStation 1 labels. A trailing ROM region can identify a release when the canonical title and an independent platform year agree after rival checks.
+- Preserve Japanese kana voicing and protect prototype, ROM hack and fan translation distinctions. Automatic imports leave shared-platform images for review while filling verified text and other fields.
+- Show the reason for a recommendation in the comparison grid. Distinct developer credits can support a same-title recommendation. Confirm the shown suggestions together, leaving explicit alternatives and hidden rows alone. Include or exclude an available field directly in its cell.
+
+## v0.5.117 - Workspace navigation and approval clarity (candidate)
+
+- Open the workspace from selected Playnite games. The compact footer gives more space to the list. Search and reload shortcuts target the current page.
+- View a game from scan outcomes and retain compatible filters. Review names the checked batch as included games.
+- History lists sorting-title changes. Undo latest identifies the affected game and fields across all History, with scrollable detail and a separate confirmation area.
+
+## v0.5.116 - Batch review follow-up (candidate)
+
+- When metadata is saved but artwork is unavailable, Review keeps the game under **Need a check**. History retains the committed fields. The batch summary counts games with unavailable artwork and games never attempted. Automatic scan results also offer **View game** for an artwork omission under **Next steps**.
 
 ## v0.5.115 - Direct scan selection (candidate)
 
