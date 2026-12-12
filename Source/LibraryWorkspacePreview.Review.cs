@@ -49,7 +49,8 @@ namespace SmartMetadataMatcher
             public event PropertyChangedEventHandler PropertyChanged;
             internal void RefreshCells() {if (PropertyChanged!=null) PropertyChanged(this,new PropertyChangedEventArgs(""));}
             internal List<CatalogGame> Leads;
-            internal bool DiscoveryIncomplete, SuggestionChecked;
+            internal bool DiscoveryIncomplete, SuggestionChecked, NoCompatibleMatch, ManualSearchLeads;
+            internal long VerifiedLeadId;
             public List<IdentityChoiceRow> Choices { get; set; }
             private IdentityChoiceRow pendingChoice;
             public IdentityChoiceRow PendingChoice
@@ -65,6 +66,24 @@ namespace SmartMetadataMatcher
             }
             internal Action ChoiceChanged;
             public bool CanChoose { get { return (Stage==ReviewStage.Match || DiscoveryIncomplete && Stage==ReviewStage.Check) && Choices!=null && Choices.Count>0; } }
+            internal WorkspaceReviewAction RowAction {get {return WorkspaceReviewMatrix.RowAction(
+                Stage==ReviewStage.Match,Stage==ReviewStage.Check,DiscoveryIncomplete,Choices==null ? 0 : Choices.Count);}}
+            public bool HasChoicePicker {get {return RowAction==WorkspaceReviewAction.Choose;}}
+            public bool ShowLead {get {return CanChoose && !HasChoicePicker;}}
+            public bool HasRowAction {get {return RowActionLabel.Length!=0;}}
+            public string RowActionLabel
+            {
+                get
+                {
+                    switch (RowAction)
+                    {
+                        case WorkspaceReviewAction.ConfirmSingle: return "Confirm match";
+                        case WorkspaceReviewAction.Search: return "Search catalog";
+                        case WorkspaceReviewAction.Check: return "Check details";
+                        default: return "";
+                    }
+                }
+            }
             internal WorkspaceBatchReviewRow Plan;
             internal WorkspaceLiveBatchTarget Target;
             internal WorkspaceLiveComparisonResult Comparison;
@@ -83,7 +102,7 @@ namespace SmartMetadataMatcher
                     switch (Stage)
                     {
                         case ReviewStage.Ready: return "Ready";
-                        case ReviewStage.Match: return "Match needed";
+                        case ReviewStage.Match: return NoCompatibleMatch ? "No catalog match found" : "Match needed";
                         case ReviewStage.Check: return "Check needed";
                         default: return Updated ? "Updated" : "No changes";
                     }
@@ -120,7 +139,7 @@ namespace SmartMetadataMatcher
                         case ReviewStage.Ready:
                             int count = Values.ChangeCount;
                             return count + (count == 1 ? " change" : " changes");
-                        case ReviewStage.Match: return Choices!=null && Choices.Count==0 ? "Find matches" : "Choose identity";
+                        case ReviewStage.Match: return "";
                         case ReviewStage.Check: return DiscoveryIncomplete ? "Discovery incomplete" : "Inspect to retry";
                         default: return Updated ? "See outcome" : "Finished";
                     }
@@ -347,6 +366,11 @@ namespace SmartMetadataMatcher
             return card;
         }
 
+        private static IEnumerable<CatalogGame> WorkspaceReviewLeads(ReviewGame game,CatalogInput input)
+        {
+            return game.ManualSearchLeads ? game.Leads : CatalogSmartResolver.ReviewReleaseLeads(input,game.Leads);
+        }
+
         private void AddWorkspaceMatchControls(StackPanel body,ReviewGame game,LibraryWorkspaceItem item)
         {
             if (reviewState.HasDraft(item.GameId))
@@ -355,13 +379,10 @@ namespace SmartMetadataMatcher
                 body.Children.Add(ActionButton("Review draft…","\uE70F",()=>ShowMarkedPreview(game.Id)));
                 return;
             }
-            var prompt=Label("Choose the catalog game that belongs to this library entry.",13,Muted);
-            prompt.Margin=new Thickness(0,9,0,6);
-            body.Children.Add(prompt);
             var local=ReviewRankingInput(knownGames[item.GameId]);
             bool mapped=CatalogCore.TargetPlatforms(local).Length>0;
             int excluded;
-            var choices=DisplayCandidateRows(game.Leads,local,new HashSet<long>(),out excluded);
+            var choices=DisplayCandidateRows(WorkspaceReviewLeads(game,local),local,new HashSet<long>(),out excluded,game.DiscoveryIncomplete,game.VerifiedLeadId);
             var options=new ComboBox {ItemsSource=choices,Height=ToolbarHeight,Background=Panel,
                 Foreground=Text,BorderBrush=Stroke,DisplayMemberPath="ChoiceLabel",Margin=new Thickness(0,0,0,6)};
             System.Windows.Automation.AutomationProperties.SetName(options,"Catalog match");
@@ -376,7 +397,15 @@ namespace SmartMetadataMatcher
                 var selected=options.SelectedItem as IdentityChoiceRow;
                 evidence.Text=selected==null ? "Choose a candidate to see its evidence." : selected.EvidenceLabel;
             };
-            if (choices.Count>0)
+            if (choices.Count==1)
+            {
+                var only=choices[0];
+                body.Children.Add(Label(only.EvidenceLabel,12,Muted));
+                var confirm=ActionButton("Confirm this match","\uE8FB",()=>ChooseWorkspaceMatch(game,item,only.Record),true);
+                confirm.IsEnabled=mapped;
+                body.Children.Add(confirm);
+            }
+            else if (choices.Count>1)
             {
                 body.Children.Add(options);
                 body.Children.Add(evidence);
@@ -400,6 +429,12 @@ namespace SmartMetadataMatcher
                 body.Children.Add(Label("No compatible candidate shown. Try another title or enter id: followed by the catalog number.",13,Muted));
         }
 
+        private static List<IdentityChoiceRow> DisplayWorkspaceReviewLeads(ReviewGame game,CatalogInput input,out int omitted)
+        {
+            return DisplayCandidateRows(WorkspaceReviewLeads(game,input),input,new HashSet<long>(),out omitted,
+                game.DiscoveryIncomplete,game.VerifiedLeadId);
+        }
+
         private void RefreshReviewChoices(ReviewGame game)
         {
             long pending=game.PendingChoice==null ? 0 : game.PendingChoice.Record.Id;
@@ -408,7 +443,7 @@ namespace SmartMetadataMatcher
             int omitted;
             var choices=(game.Stage==ReviewStage.Match || game.Stage==ReviewStage.Check && game.DiscoveryIncomplete) &&
                 item!=null && item.FromSaved && !reviewState.HasDraft(game.Id) && knownGames.TryGetValue(game.Id,out local) && local!=null
-                ? DisplayCandidateRows(game.Leads,ReviewRankingInput(local),new HashSet<long>(),out omitted,game.DiscoveryIncomplete) : new List<IdentityChoiceRow>();
+                ? DisplayWorkspaceReviewLeads(game,ReviewRankingInput(local),out omitted) : new List<IdentityChoiceRow>();
             if (game.Choices!=null && game.Choices.Count==choices.Count && game.Choices.Zip(choices,
                 (old,next)=>Object.ReferenceEquals(old.Record,next.Record) && old.EvidenceLabel==next.EvidenceLabel && old.DecisionDetail==next.DecisionDetail && old.IsSuggested==next.IsSuggested).All(x=>x)) return;
             game.Choices=choices;
@@ -426,7 +461,7 @@ namespace SmartMetadataMatcher
         {
             var item=ReviewLibraryGame(game.Id);
             return (game.Stage==ReviewStage.Match || game.DiscoveryIncomplete && game.Stage==ReviewStage.Check) &&
-                !reviewState.HasDraft(game.Id) && item!=null && item.FromSaved;
+                !game.NoCompatibleMatch && !reviewState.HasDraft(game.Id) && item!=null && item.FromSaved;
         }
 
         private void FindHighlightedChoices()
@@ -470,9 +505,12 @@ namespace SmartMetadataMatcher
                     if (match.ReviewLeads!=null && match.ReviewLeads.Count>0 || !match.ProviderCheckIncomplete && !match.LookupLimited)
                     {
                         game.Leads=match.ReviewLeads;
+                        game.ManualSearchLeads=false;
                         game.PendingChoice=null;
                     }
                     game.Message=match.Reason;
+                    game.NoCompatibleMatch=match.NoCompatibleMatch;
+                    game.VerifiedLeadId=CatalogCore.CanAutoPlan(match) ? match.Game.Id : 0;
                     game.DiscoveryIncomplete=match.LookupLimited || match.ProviderCheckIncomplete;
                     game.Stage=game.DiscoveryIncomplete ? ReviewStage.Check : ReviewStage.Match;
                     game.Values=null;
@@ -594,6 +632,8 @@ namespace SmartMetadataMatcher
                         }
                         service.StageChoice(current,item.CachedCatalogId,item.CachedCatalogName,record,item.StaleChoiceKey,true);
                         game.DiscoveryIncomplete=false;
+                        game.NoCompatibleMatch=false;
+                        game.VerifiedLeadId=0;
                         game.PendingChoice=null;
                         game.Stage=ReviewStage.Check;
                         game.Comparison=null;game.Values=null;game.Included=false;
@@ -640,6 +680,9 @@ namespace SmartMetadataMatcher
                 new List<CatalogGame>{service.FetchExact(id,credentials.ClientId,credentials.ClientSecret,token)} :
                 service.Search(query,input,credentials.ClientId,credentials.ClientSecret,token),choices=>{
                 game.Leads=choices;
+                game.ManualSearchLeads=true;
+                game.VerifiedLeadId=0;
+                game.NoCompatibleMatch=false;
                 game.PendingChoice=null;
                 reviewMessage=null;
             });

@@ -1,24 +1,27 @@
 # Release readiness
 
-**Public development source v0.5.119 · December 6, 2026.** The [tagged v0.5.115 preview](https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.115-preview.1) remains available. Build the current source with the [Windows candidate workflow](.github/workflows/windows-ci.yml).
+**v0.5.125 · Development source · December 12, 2026**
 
-| Evidence | Status |
+The [tagged v0.5.115 preview](https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.115-preview.1) is still the latest packaged release. [Build the current candidate](README.md#get-the-current-build) for isolated testing. Public builds have their own package hash and commit in `build-evidence.json`.
+
+## Evidence for v0.5.125
+
+| Check | Observation |
 | --- | --- |
-| v0.5.119 development package | Windows build, offline C# tests and package checks passed in the maintainer’s environment. The package loaded in disposable Playnite 10.63. |
-| Mixed-batch rehearsal | The reopened database and History preserved a manual override, a field exclusion and an untouched control. |
-| Public build | See the [Windows CI result for the commit you use](https://github.com/HyunCafe/SmartMetadataMatcher-Public/actions/workflows/windows-ci.yml). |
-| Historical v0.5.115 native Playnite 10 selected-scope automatic scan | 20 selected, 20 processed; one recorded import, 11 no changes, seven catalog limits, one incomplete |
-| Native identity confirmation | Earlier v0.5.113 run saved ten identities; no additional fields proposed |
-| Native review-first click-through, cancellation and supported undo on the current candidate | Pending |
-| Large-batch interruption recovery | Pending; release blocker |
-| Controlled matching accuracy benchmark and full host-path performance verification | Pending |
-| Playnite 11 compatibility and add-on listing | Unverified; submission manifests are drafts |
+| Build and offline tests | The Windows Release build, 52 source regression scripts and the offline C# suite passed locally. The public source produced the same DLL as the tested development build. [Windows CI](https://github.com/HyunCafe/SmartMetadataMatcher-Public/actions/workflows/windows-ci.yml) records each public run. |
+| Playnite Desktop 10.63 | Loaded the extracted extension in disposable profiles. Verified the Extensions command, right-click selection, local overview, setup and keyboard cancellation. |
+| Connection and selection | WPF tests with simulated replies preserved encrypted settings on failure or cancellation. The filtered batch picker selected 1,000 and 30 distinct games without importing. |
+| Import and cancellation | With simulated catalog replies, four of seven games updated, two required review and one had no match. Canceling a two-game reviewed import before or during the operation committed zero or one game respectively. |
+| History | In Desktop, undo restored the latest of two synthetic imports. The earlier update and both saved matches survived reopening the database. |
+| Large-batch interruption recovery | An interrupted test record blocked automatic writes and undo. A simulated intervening edit survived. Recovery from a real interruption during a Desktop write remains unverified. |
 
-## Before distributing a new beta
+The [case study](Docs/AI_ENGINEERING_CASE_STUDY.md) explains the examples and their limits. Historical tests and selected fixtures cannot estimate accuracy across other libraries.
 
-1. Freeze the intended version and clean public source commit. Run the Windows candidate build and verify exact package bytes and dependency provenance.
-2. Validate the same package in a disposable Playnite 10 profile with paired library and extension-data backup. Verify installation/update, exact scope, review-first, imports, cancellation and supported undo.
-3. Complete controlled interrupted-write recovery with deliberate failure cases in the disposable profile. Fix any defect and repeat the affected gates on the new candidate.
-4. Publish only the tested artifact and its checksums with accurate limitations. Preserve existing tags and release assets. See [release gates](Docs/RELEASE_GATE.md) and [runtime acceptance](Docs/DESIGN_C_RUNTIME_ACCEPTANCE.md).
+## Before distributing a new package
 
-The [Windows CI workflow](.github/workflows/windows-ci.yml) provides reproducible candidate evidence, not automatic release approval. CI artifacts are experimental and expire. Historical readiness documents describe earlier versions.
+1. Verify the intended public commit, Windows build evidence, dependencies, package contents and SHA-256 checksum.
+2. Install and upgrade that exact package in a disposable Playnite 10 profile with a restorable library and extension-data backup. Check a live IGDB connection, automatic and reviewed imports, cancellation and supported undo operations. Verify that a later manual edit blocks a conflicting undo.
+3. Interrupt writes and artwork staging in the disposable profile. Verify recovery after restart and restore the paired backup. This is a release blocker.
+4. Check the manifests, support policy and download links against the [release gates](Docs/RELEASE_GATE.md). Preserve older releases. See the [Desktop acceptance plan](Docs/DESIGN_C_RUNTIME_ACCEPTANCE.md).
+
+Playnite 11 compatibility, independent matching accuracy and full-library performance remain open. The add-on listing and installer manifests are drafts.

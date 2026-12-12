@@ -34,7 +34,7 @@ checks={
         'noticeFrame.Visibility = recoveryBlocked || needsSetup || items.Count == 0' in ui and
         'Saved suggestions aren\'t verified changes' not in ui,
     'specific suggestion next step':
-        'row.Missing + " is missing. Scan & apply checks availability automatically."' in ui,
+        'Scan & apply checks what IGDB can add.' in ui and 'row.Missing.Replace("; ",", ")' in ui,
     'specific alternative match next step':
         'Choose the correct release to preview available changes.' in ui,
     'singular/plural field grammar':

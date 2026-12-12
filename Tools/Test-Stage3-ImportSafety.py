@@ -9,6 +9,11 @@ ROOT = Path(__file__).resolve().parent.parent
 def check_writer(writer):
     assert writer.index('prepareAttempted=true;') < writer.index('journal.Prepare(e);'), 'Prepare attempt must be recorded before durable append'
     assert 'ImportFailurePolicy.MayCleanStage(prepareAttempted,noChangeAbandonAttempted,' in writer, 'Cleanup must require a known pre-prepare stage'
+    # AddFile and shared metadata additions can synchronously trigger other extensions.
+    staging = writer.index('var beforeStaging=WorkspaceNativeApprovedSnapshot.Capture(game);')
+    last_add = max(writer.rindex('SaveImage(api,'), writer.rindex('.Add(v).Id'))
+    assert staging < writer.index('journal.MediaStaging.Begin(') < last_add
+    assert last_add < writer.index('game=api.Database.Games[gameId];',last_add) < writer.index('if (!beforeStaging.Matches(game))') < writer.index('prepareAttempted=true;')
     assert 'journal.MediaStaging.HandOff(e.OperationId);' in writer
     assert writer.index('journal.Prepare(e);') < writer.index('api.Database.Games.Update(game);') < writer.index('journal.Commit(e.OperationId);')
     assert '"Artwork not downloaded: "+omittedArtwork' in writer, 'Committed omissions must survive in History'

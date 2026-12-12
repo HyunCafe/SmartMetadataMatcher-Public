@@ -477,13 +477,23 @@ internal static class Stage5IdentityAutomationTests
         var bundle=Local("Lunar Collection - Lantern II","Sony PlayStation");
         string pack=Record(1371,"Lunar Collection",new[]{7L},type:3);
         string member=Record(1372,"Lantern II",new[]{7L},metadata:",\"bundles\":[1371]");
-        string unrelatedEdition=Record(1373,"Lantern II",new[]{7L});
-        using (var transport=new Transport(q=>q.Contains("where name ~ \"Lantern II\";") ? Rows(member,unrelatedEdition) : Rows(pack)))
-        using (var client=new IgdbReadOnly("test","test",transport))
+        foreach (long rivalPlatform in new[]{6L,7L,0L})
         {
-            var result=Discover(bundle,client);
-            Check(!CatalogCore.CanAutoPlan(result) && result.ReviewLeads.Select(g=>g.Id).SequenceEqual(new[]{1372L}),
-                "explicit bundle link finds the component without assuming its exact release");
+            string unrelatedEdition=Record(1373,"Lantern II",rivalPlatform==0 ? new long[0] : new[]{rivalPlatform});
+            using (var transport=new Transport((path,q)=>path=="/v4/alternative_names" ? "[]" :
+                q.Contains("where name ~ \"Lantern II\";") ? Rows(member,unrelatedEdition) :
+                q.Contains("name ~ \"Lantern II\"*") ? Rows(member) : Rows(pack)))
+            using (var client=new IgdbReadOnly("test","test",transport))
+            {
+                var result=Discover(bundle,client);
+                if (rivalPlatform==6)
+                    Check(CatalogCore.CanAutoPlan(result) && result.Game.Id==1372 && result.CollectionId==1371,
+                        "named collection and member links establish the sole platform-compatible identity");
+                else
+                    Check(!CatalogCore.CanAutoPlan(result) &&
+                        result.ReviewLeads.Select(g=>g.Id).SequenceEqual(new[]{1372L,1373L}),
+                        "same or unknown platform rival stays visible and prevents automatic collection matching");
+            }
         }
     }
 
@@ -566,6 +576,60 @@ internal static class Stage5IdentityAutomationTests
         });
     }
 
+    private static void ReleaseQualifiedReviewLeads()
+    {
+        var bundle=Local("Copper River + Marsh Route DLC",Pc);
+        var bundleRecord=new CatalogGame {Id=1503,Name="Copper River Premium Pack",
+            Aliases=new List<string>{bundle.Name},PlatformIds=new List<long>{6},GameTypeId=3};
+        Check(CatalogSmartResolver.ReviewAlternatives(bundle,new[]{bundleRecord}).Single().Id==1503,
+            "an explicit provider alias keeps a named bundle available for review");
+        foreach (string qualifier in new[]{"Beta","Playtest","Launcher","DLC"})
+        {
+            var local=Local("Copper River ("+qualifier+")",Pc);
+            var baseRelease=Record(1501,"Copper River",new[]{6L});
+            var namedRelease=Record(1502,local.Name,new[]{6L});
+            using (var baseOnly=new Transport(q=>q.Contains("where name =") ? "[]" : Rows(baseRelease)))
+            using (var client=new IgdbReadOnly("test","test",baseOnly))
+            {
+                var match=Discover(local,client);
+                Check(!CatalogCore.CanAutoPlan(match) &&
+                    (match.ReviewLeads==null || match.ReviewLeads.All(g=>g.Id!=1501)),
+                    "a base release cannot stand in for an explicit "+qualifier+" qualifier");
+            }
+            using (var exact=new Transport(_=>Rows(baseRelease,namedRelease)))
+            using (var client=new IgdbReadOnly("test","test",exact))
+            {
+                var match=Discover(local,client);
+                Check(!CatalogCore.CanAutoPlan(match) && match.ReviewLeads.Select(g=>g.Id).SequenceEqual(new[]{1502L}),
+                    "an explicitly labeled catalog record can still be checked in review: "+qualifier);
+            }
+        }
+    }
+
+    private static void LinkedPlatformReleases()
+    {
+        foreach (var target in new[]{Tuple.Create(Pc,6L),Tuple.Create("Sony PlayStation",7L)})
+        foreach (var scenario in new[]{"verified","unrelated local year","unknown rival platform"})
+        {
+            var input=Local("Silver Causeway",target.Item1,year:scenario=="unrelated local year"?2025:2002);
+            var original=Record(1513,input.Name,new[]{33L},year:2002,first:2000);
+            var release=Record(1514,input.Name+": Expanded Edition",new[]{target.Item2},year:2014,
+                metadata:",\"parent_game\":1513",type:10);
+            var rival=Record(1515,input.Name+": Remastered Edition",null,type:9);
+            using (var transport=new Transport(q=>q.Contains("where name ~ \""+input.Name+"\";") ? Rows(original) :
+                q.Contains("where platforms = ") ? scenario=="unknown rival platform" ? Rows(release,rival) : Rows(release) :
+                Rows(original,release)))
+            using (var client=new IgdbReadOnly("fixture","fixture",transport))
+            {
+                var result=Discover(input,client);
+                bool verified=scenario=="verified";
+                Check(CatalogCore.CanAutoPlan(result)==verified,scenario+" linked platform release");
+                if (verified)
+                    Check(result.Game.Id==1514 && result.BaseReleaseId==1513,"the exact original anchors only its unique platform edition");
+            }
+        }
+    }
+
     private static void PickerPlatformOptions()
     {
         var local=Local("Willow Signal",Combined);
@@ -604,12 +668,84 @@ internal static class Stage5IdentityAutomationTests
         }
     }
 
+    private static void CompetingStoreEvidence()
+    {
+        const string title="Coral Signal";
+        const string link=",\"external_games\":[{\"uid\":\"747\",\"external_game_source\":1}]";
+        const string product="{\"game\":1602,\"uid\":\"747\",\"external_game_source\":1}";
+        foreach (string scenario in new[]{"other record","two links","missing reverse","different product","no links","corroborated","unavailable",
+            "unconfirmed link","inconsistent links","same product"})
+        {
+            var input=Local(title);
+            input.SteamAppId=747;
+            string first=Record(1601,title,new[]{6L},metadata:scenario=="different product" ? link.Replace("747","999") :
+                scenario=="unconfirmed link" || scenario=="inconsistent links" || scenario=="same product" ? link : "");
+            string second=Record(1602,scenario=="corroborated" || scenario=="inconsistent links" ? title : "Unrelated Signal",new[]{6L},
+                metadata:scenario=="missing reverse" ? "" : link);
+            int reads=0;
+            using (var transport=new Transport((path,q)=>{
+                if (path=="/v4/external_games")
+                {
+                    reads++;
+                    if (scenario=="two links") return Rows(product,product.Replace("1602","1601"));
+                    if (scenario=="unavailable") return null;
+                    if (scenario=="same product") return Rows(product.Replace("1602","1601"));
+                    if (scenario=="no links" || scenario=="different product" || scenario=="unconfirmed link") return "[]";
+                    return Rows(product);
+                }
+                return q.Contains("where id = (1602)") ? Rows(second) : Rows(first);
+            }))
+            using (var client=new IgdbReadOnly("test","test",transport))
+            {
+                var match=Discover(input,client);
+                bool allowed=scenario=="same product" || scenario=="no links" || scenario=="corroborated";
+                Check(CatalogCore.CanAutoPlan(match)==allowed && (!allowed ||
+                    match.Game.Id==(scenario=="corroborated" ? 1602 : 1601)),scenario+" with an exact title");
+                if (scenario=="same product")
+                    Check(!transport.Queries.Any(q=>q.Contains("where id = (1601)")),
+                        "a corroborated exact hit needs no duplicate discovery read");
+                Check(reads==1 && (scenario!="unavailable" || match.ProviderCheckIncomplete),
+                    "bounded product check before title approval: "+scenario);
+            }
+        }
+    }
+
+    private static void EditionAndReviewBoundaries()
+    {
+        foreach (string suffix in new[]{": II Remastered Edition",": 3 Expanded Edition",": Expanded Edition"})
+        {
+            var input=Local("Silver Causeway");
+            var original=Record(1610,input.Name,new[]{33L});
+            var release=Record(1611,input.Name+suffix,new[]{6L},metadata:",\"parent_game\":1610",type:10);
+            using (var transport=new Transport(q=>q.Contains("where name ~ \"Silver Causeway\";") ? Rows(original) :
+                q.Contains("where platforms = ") ? Rows(release) : Rows(original,release)))
+            using (var client=new IgdbReadOnly("test","test",transport))
+            {
+                var match=Discover(input,client);
+                Check(CatalogCore.CanAutoPlan(match)==(suffix==": Expanded Edition"),"platform title must preserve installment "+suffix);
+            }
+        }
+        foreach (var other in new[]{Record(1620,"Silver Causeway II",new[]{6L}),
+            Record(1621,"Silver Causeway: Founder's Pack",new[]{6L},type:1)})
+        {
+            var input=Local("Silver Causeway");
+            using (var transport=new Transport(q=>q.Contains("where name ~ \"Silver Causeway\";") ? "[]" : Rows(other)))
+            using (var client=new IgdbReadOnly("test","test",transport))
+            {
+                var match=Discover(input,client);
+                Check(!CatalogCore.CanAutoPlan(match) && match.NoCompatibleMatch,"only incompatible hits after complete lookup");
+            }
+        }
+    }
+
     internal static void Run()
     {
         TargetedRivalFacts();
         AliasAcrossDuplicateRows();
         IncompatiblePlatformOnly();
         StoreIdentity();
+        CompetingStoreEvidence();
+        EditionAndReviewBoundaries();
         EvidenceRecovery();
         ScopedReleaseAvailability();
         PlatformScopeAndDateContext();
@@ -618,6 +754,8 @@ internal static class Stage5IdentityAutomationTests
         JournalChoice();
         ExactArtworkProjection();
         CheckedCatalogDisposition();
+        ReleaseQualifiedReviewLeads();
+        LinkedPlatformReleases();
         PickerPlatformOptions();
         IndependentStoreAlias();
         Console.WriteLine("PASS: "+checks+" Stage 5 identity, availability and exact-plan checks with offline provider fixtures.");

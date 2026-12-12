@@ -117,6 +117,14 @@ namespace SmartMetadataMatcher
             var ranked=WorkspaceIdentityRules.RankOptions(input,new[]{old,wrong,unknown,same},new HashSet<long>(),out omitted);
             Check(omitted==1 && ranked.Count==3 && ranked[0].Game.Id==11,"compatible independent year ranks first; wrong platform omitted");
             Check(WorkspaceIdentityRules.SuggestedChoice(ranked)==11,"one supported recommendation is offered, not confirmed");
+            input.LocalReleaseYear=0;
+            ranked=WorkspaceIdentityRules.RankOptions(input,new[]{same},new HashSet<long>(),out omitted);
+            Check(WorkspaceIdentityRules.SuggestedChoice(ranked)==0 &&
+                WorkspaceIdentityRules.SuggestedChoice(ranked,11)==11 &&
+                WorkspaceIdentityRules.SuggestedChoice(ranked,10)==0,
+                "a sole lead receives the suggestion only when the resolver independently verified its ID");
+            input.LocalReleaseYear=2010;
+            ranked=WorkspaceIdentityRules.RankOptions(input,new[]{old,wrong,unknown,same},new HashSet<long>(),out omitted);
             Check(ranked[0].Evidence.Contains("Developer agrees") && ranked[0].Evidence.Contains("Platform year agrees"),"recommendation explains contextual evidence");
             var rival=new CatalogGame {Id=12,Name=same.Name,PlatformIds=new List<long>{6},GameTypeId=0,FirstReleaseYear=2010,
                 ReleaseDates=new List<CatalogRelease>{new CatalogRelease{PlatformId=6,Year=2010}}};

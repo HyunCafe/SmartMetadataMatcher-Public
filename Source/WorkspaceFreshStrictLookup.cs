@@ -41,7 +41,8 @@ namespace SmartMetadataMatcher
                        String.Equals(resolved.Game.Name,request.Item3,StringComparison.Ordinal))
                         accepted(new FreshStrictEvidence {
                             Snapshot=input,IgdbId=request.Item2,CatalogTitle=request.Item3,
-                            CacheTimestamp=request.Item4,ProviderFacts=CatalogSmartResolver.DecisionFacts(input,resolved.Game)
+                            CacheTimestamp=request.Item4,CollectionId=resolved.CollectionId,BaseReleaseId=resolved.BaseReleaseId,
+                            ProviderFacts=CatalogSmartResolver.DecisionFacts(input,resolved.Game,resolved.CollectionId,resolved.BaseReleaseId)
                         });
                     done++;
                     progress(done);

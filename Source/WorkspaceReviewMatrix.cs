@@ -6,6 +6,8 @@ using System.Text.RegularExpressions;
 
 namespace SmartMetadataMatcher
 {
+    internal enum WorkspaceReviewAction { None, Choose, ConfirmSingle, Search, Check }
+
     internal enum WorkspaceReviewValueKind { Keep, Add, Replace, Missing, Unchecked, Incomplete, Excluded }
 
     internal sealed class WorkspaceReviewValue
@@ -111,6 +113,14 @@ namespace SmartMetadataMatcher
                 ". "+remaining+" games still need attention. No metadata imported by confirmation.";
         }
 
+        internal static WorkspaceReviewAction RowAction(bool needsMatch,bool needsCheck,bool incomplete,int choices)
+        {
+            if (needsCheck || incomplete) return WorkspaceReviewAction.Check;
+            if (!needsMatch) return WorkspaceReviewAction.None;
+            if (choices==0) return WorkspaceReviewAction.Search;
+            return choices==1 ? WorkspaceReviewAction.ConfirmSingle : WorkspaceReviewAction.Choose;
+        }
+
         internal static string NextInstruction(bool busy, bool inspecting, bool finalReview, bool backup,
             int chosen, int included, int ready, int remaining, bool anyPending, bool discovery, bool hasLeads)
         {
@@ -125,8 +135,8 @@ namespace SmartMetadataMatcher
             if (anyPending) return "Highlight the rows with chosen matches to confirm them. Unconfirmed choices are not saved.";
             if (remaining==0) return "Review complete. No further changes to apply. Choose Done for now.";
             if (discovery) return "Next: Find & suggest for highlighted games, choose a match, or finish for now.";
-            if (hasLeads) return "Choose a match from the dropdown if you recognize the release, or finish for now.";
-            return "No changes ready to apply. Highlight other games, inspect a game to retry, or choose Done for now.";
+            if (hasLeads) return "Confirm a single match or choose among the releases, or finish for now.";
+            return "Use the action beside each game to search or retry. You can finish for now.";
         }
 
         internal static WorkspaceReviewMatrix Build(string title, int missingMask,

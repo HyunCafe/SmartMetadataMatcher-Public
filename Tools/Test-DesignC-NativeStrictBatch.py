@@ -24,9 +24,9 @@ checks={
  'missing or expired proof requires a full resolver check': 'if (requireFreshStrict && !reusedProof)' in single and 'review.EnsurePrepared(gameId,exact);' in single and 'CatalogCore.QueryVariants(approvedIdentity.Name,approvedIdentity.Platform)' in single and
      'CatalogSmartResolver.ResolveWithExactFallback(approvedIdentity,matches,client,token)' in single and
      single.index('exact = prepared ?? client.FetchById(catalogId,token);')<single.index('review.MatchesProviderFacts(approvedIdentity,exact)')<single.index('CatalogCore.CanAutoPlan(resolved)') and
-     'CatalogSmartResolver.DecisionFacts(approvedIdentity,resolved.Game)!=' in single,
+     'CatalogSmartResolver.DecisionFacts(approvedIdentity,resolved.Game,resolved.CollectionId,resolved.BaseReleaseId)!=' in single,
  'full strict typed gate':'CatalogCore.CanAutoPlan(resolved)' in single and
-     'resolved.Game.Id!=catalogId' in single and
+     'resolved.Game.Id!=catalogId' in single and 'resolved.CollectionId!=collectionId' in single and
      'String.Equals(resolved.Game.Name,catalogTitle,StringComparison.Ordinal)' in single,
  'live provider ID/platform after strict':'WorkspaceIdentityRules.MatchesExact(exactIdentity,catalogId,catalogTitle,exact)' in single and 'approvedIdentity = current;' in single and 'return ExactConflict(current,id,title,exact) == null;' in identity and '!CatalogCore.CoversPlatforms(exact.PlatformIds,platforms)' in identity,
  'final approval rechecks current source':single.count('review.EnsureOneCurrent(gameId,current,catalogId,catalogTitle,approvedTitle,draft);')==2,

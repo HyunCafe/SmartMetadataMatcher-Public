@@ -18,7 +18,7 @@ def check(ok,detail):
  if not ok:raise AssertionError('FAIL: '+detail)
 for marker in ('ShowIgdbSettings()', 'new CatalogCredentialStore(dataPath).Save(clientId.Text, clientSecret.Password)',
   'new CatalogCredentialStore(dataPath).Load()',
-  'WorkspaceCatalogLookup.TestConnection(id, secret, testToken.Token)',
+  'ShowConnectionDialog(WorkspaceCatalogLookup.TestConnection);', 'result=check(id,secret,token);',
   'scanOperation.Cancel()', 'if (scanning) return;',
   'selected.Any(id=>!pending.Contains(id))',
   'live.MissingCount <= 0 || live.MissingMask != prior.MissingMask',
@@ -27,6 +27,17 @@ for marker in ('ShowIgdbSettings()', 'new CatalogCredentialStore(dataPath).Save(
   'bool selectedReady=idle && selectedCount>0 && selectedCount<=limit;',
   'WorkspaceReviewHandoff.ForReviewScope(markedIds, focusedGameId)'):
  check(marker in ui,'Design C UI retains '+marker)
+setup=ui.split("private void ShowConnectionDialog(",1)[1].split("private List<Guid> ScopedIds(",1)[0]
+check('dialog.Closed+=(sender,args)=>testToken.Cancel()' in setup and
+      'if (!dialog.IsVisible || token.IsCancellationRequested) return;' in setup and
+      setup.index('result=check(id,secret,token)') < setup.index('if (id!=clientId.Text.Trim() || secret!=clientSecret.Password.Trim()) return;') <
+      setup.index('if (!result.Connected || testOnly) return;') < setup.index('.Save(clientId.Text, clientSecret.Password)'),
+      "only save matching credentials after a successful check in an open dialog")
+check(all(x not in setup for x in ('StartAutomaticScan(', 'StartDirectScan(', 'StartSelectedWorkflow(', 'Database.Games.')),
+      "connection setup cannot implicitly start a scan or change a game")
+check('ShowWorkspaceRecoveryStatus();return;' in ui and 'if (needsSetup) {ShowIgdbSettings();return;}' in ui and
+      'noticeAction=ActionButton("Connect IGDB"' in ui and 'private static Expander BackupHelp()' in ui,
+      "setup, recovery and backup help are directly accessible")
 for banned in ('new IgdbReadOnly(', '.SaveBatch(', 'Database.Games.Update(',
                '.Commit(', 'File.WriteAllText(', 'File.WriteAllBytes(', 'RunBatch('):
  check(banned not in ui,'UI must not become second importer: '+banned)

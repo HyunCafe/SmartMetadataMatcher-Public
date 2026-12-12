@@ -78,7 +78,7 @@ namespace SmartMetadataMatcher
     internal sealed class FreshStrictEvidence
     {
         internal CatalogInput Snapshot;
-        internal long IgdbId;
+        internal long IgdbId, CollectionId, BaseReleaseId;
         internal string CatalogTitle, CacheTimestamp, ProviderFacts;
         internal DateTime VerifiedUtc = DateTime.UtcNow;
 

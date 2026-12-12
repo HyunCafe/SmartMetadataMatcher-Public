@@ -4,6 +4,8 @@ from pathlib import Path
 from workspace_source import read_workspace
 root = Path(__file__).resolve().parents[1]
 ui = read_workspace(root)
+plugin = (root/'Source/Plugin.cs').read_text(encoding='utf-8-sig')
+menu = plugin.split('new MainMenuItem',1)[1].split('};',1)[0]
 assert 'private void EditFocusedDraft()' in ui
 assert 'if (!LiveFieldPreviewMatches(selected))' in ui and 'CheckLiveFieldAvailability(()=>{' in ui and 'LiveFieldPreviewMatches(focused)) EditFocusedDraft();' in ui
 assert 'WorkspaceDraftPolicy.Save(current, compared, draft, library)' in ui
@@ -33,7 +35,9 @@ checks = {
         'StartNativeSingleImport(chosen,plan,dialog' in ui and
         'StartNativeConfirmedBatch(chosen,plan,dialog' in ui,
     'no stale Classic-only import claim': 'imports still use Classic' not in ui,
-    'launch menu does not claim read-only': 'Open Library Workspace...' in (root/'Source/Plugin.cs').read_text(encoding='utf-8-sig'),
+    'direct named command in Extensions without a one-item submenu':
+        'Description = "Smart Metadata Matcher..."' in menu and 'MenuSection = "@"' in menu
+        and 'read-only' not in menu.lower() and 'new LibraryWorkspacePreview(' in menu and '.Show()' in menu,
 }
 fail = [name for name, value in checks.items() if not value]
 if fail: raise SystemExit('FAIL: '+', '.join(fail))

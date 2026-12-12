@@ -131,6 +131,8 @@ namespace SmartMetadataMatcher
                 LibraryWorkspaceItem row;
                 return current.TryGetValue(id,out row) ? row : null;
             };
+            // A partial update is one outcome with a follow-up, never two games.
+            var warnings=result.FieldWarnings.ToDictionary(row=>row.Key,row=>row.Value);
             var details=result.RecoveryRequired.Select(row=>new ResultRow {
                     GameId=row.Key,Text=row.Value,Action=ResultAction.Recovery})
                 .Concat(result.Exceptions.Select(row=>new ResultRow {
@@ -141,10 +143,13 @@ namespace SmartMetadataMatcher
                             ResultAction.Review : RetryResultAction(find(row.Key))}))
                 .Concat(result.NoCatalogMatch.Select(row=>new ResultRow {
                     GameId=row.Key,Text=row.Value}))
-                .Concat(result.ArtworkWarnings.Select(row=>new ResultRow {
-                    GameId=row.Key,Text=row.Value,Action=current.ContainsKey(row.Key) ? ResultAction.InspectGame : ResultAction.None}))
-                .Concat(result.UpdatedEntries.Select(entry=>new ResultRow {
-                    GameId=entry.GameId,Text=entry.BeforeName+" — Updated: "+ChangedFields(entry)}))
+                .Concat(result.UpdatedEntries.Select(entry=>{
+                    string warning;
+                    bool partial=warnings.TryGetValue(entry.GameId,out warning);
+                    return new ResultRow {GameId=entry.GameId,
+                        Text=entry.BeforeName+" — Updated: "+ChangedFields(entry)+(partial ? ". "+warning : ""),
+                        Action=partial && current.ContainsKey(entry.GameId) ? ResultAction.InspectGame : ResultAction.None};
+                }))
                 .Concat(result.NoChangeDetails.Select(row=>new ResultRow {GameId=row.Key,Text=row.Value})).ToList();
             var followUps=details.Where(row=>row.Action!=ResultAction.None).ToList();
             var root=new DockPanel();
@@ -247,6 +252,8 @@ namespace SmartMetadataMatcher
             var expectedIds=retryId.HasValue ? new HashSet<Guid>{retryId.Value} :
                 new HashSet<Guid>(AutomaticScope(expectedScope).Select(x=>x.GameId));
             SafeReload();
+            if (recoveryBlocked) {ShowWorkspaceRecoveryStatus();return;}
+            if (needsSetup) {ShowIgdbSettings();return;}
             var rows=retryId.HasValue ? items.Where(row=>row.GameId==retryId.Value &&
                 RetryResultAction(row)==ResultAction.Retry).ToList() : AutomaticScope(expectedScope);
             if (!expectedIds.SetEquals(rows.Select(x=>x.GameId)))
@@ -267,7 +274,9 @@ namespace SmartMetadataMatcher
             }
             try
             {
-                var credentials=IdentityCredentials();
+                CatalogCredentialData credentials;
+                try {credentials=IdentityCredentials();}
+                catch (Exception) {ShowIgdbSettings();return;}
                 var cache=LoadReviewCache();
                 var confirmations=new CatalogConfirmedIdentities(dataPath);
                 confirmations.Load();
@@ -300,22 +309,25 @@ namespace SmartMetadataMatcher
                 dialog.WindowStartupLocation=WindowStartupLocation.CenterOwner;
                 dialog.Background=Background;
                 var body=new DockPanel {Margin=new Thickness(16)};
-                var heading=Label("Fill missing metadata and artwork for "+scope.Count+" game(s) — "+
-                    (retryId.HasValue ? "Retry selected game" : ScanScopeName(expectedScope))+". "+
-                    "The scan keeps existing fields, titles, and saved identity decisions. It checks compatible alternatives when a saved match conflicts.",14,Text);
+                var heading=Label("Fill missing details and artwork for "+scope.Count+(scope.Count==1 ? " game" : " games")+
+                    " · "+(retryId.HasValue ? "Retry selected game" : ScanScopeName(expectedScope))+"\n"+
+                    "Only listed games can change. Existing values, titles and saved matches stay in place. "+
+                    "It checks compatible alternatives when a saved match conflicts. Uncertain matches are left for review.",14,Text);
                 if (!retryId.HasValue && expectedScope==WorkspaceScanScope.MarkedGames && markedIds.Count>scope.Count)
                     heading.Text += " "+(markedIds.Count-scope.Count)+" marked game(s) excluded because they are not eligible for missing-field automation.";
                 DockPanel.SetDock(heading,Dock.Top);body.Children.Add(heading);
+                heading.Margin=new Thickness(0,0,0,9);
                 var footer=new StackPanel {Margin=new Thickness(0,10,0,0)};
                 DockPanel.SetDock(footer,Dock.Bottom);body.Children.Add(footer);
-                var backup=new CheckBox {Content="I verified a restorable backup of my Playnite library AND extension data.",
+                var backup=new CheckBox {Content=Label("I verified a restorable backup of my Playnite library AND extension data.",13,Text),
                     Foreground=Text,IsChecked=false};
+                footer.Children.Add(BackupHelp());
                 footer.Children.Add(backup);
                 var buttons=new WrapPanel {HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,8,0,0)};
                 footer.Children.Add(buttons);
                 var cancel=ActionButton("Cancel","\uE8BB",()=>dialog.DialogResult=false);
                 cancel.IsCancel=true; buttons.Children.Add(cancel);
-                var apply=ActionButton("Scan and apply missing fields","\uE8FB",()=>dialog.DialogResult=true,true);
+                var apply=ActionButton("Scan and apply","\uE8FB",()=>dialog.DialogResult=true,true);
                 apply.IsEnabled=false;buttons.Children.Add(apply);
                 backup.Checked+=(s,e)=>apply.IsEnabled=true;
                 backup.Unchecked+=(s,e)=>apply.IsEnabled=false;
@@ -340,7 +352,7 @@ namespace SmartMetadataMatcher
                         var reloadClock=System.Diagnostics.Stopwatch.StartNew();
                         // Remove only resolved members of this run; leave exceptions,
                         // unprocessed games, artwork omissions and unrelated marks intact.
-                        var omitted=new HashSet<Guid>(result.ArtworkWarnings.Select(x=>x.Key));
+                        var omitted=new HashSet<Guid>(result.FieldWarnings.Select(x=>x.Key));
                         markedIds.ExceptWith(result.UpdatedEntries.Where(x=>!omitted.Contains(x.GameId)).Select(x=>x.GameId));
                         markedIds.ExceptWith(result.NoChangeDetails.Select(x=>x.Key));
                         markedIds.ExceptWith(result.NoCatalogMatch.Select(x=>x.Key));

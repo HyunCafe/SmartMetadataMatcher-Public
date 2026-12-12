@@ -1,71 +1,101 @@
+<div align="center">
+
 # Smart Metadata Matcher
 
-**Fill missing Playnite metadata in one bulk scan. Review the games that still need a human decision.**
+**Fill missing game details and artwork in Playnite. Keep the edits you’ve already made.**
 
-A title such as *Final Fantasy 2* looks straightforward until two PSP releases fit the same library entry. Smart Metadata Matcher checks competing catalog identities before writing. A clear match can receive missing metadata automatically. An ambiguous game goes to a comparison grid with the evidence already gathered.
+[![Windows build and tests](https://github.com/HyunCafe/SmartMetadataMatcher-Public/actions/workflows/windows-ci.yml/badge.svg?branch=main)](https://github.com/HyunCafe/SmartMetadataMatcher-Public/actions/workflows/windows-ci.yml)
+[![Source version 0.5.125](https://img.shields.io/badge/source-v0.5.125-087F9B)](extension.yaml)
+[![Playnite 10 Desktop](https://img.shields.io/badge/Playnite-10%20Desktop-485C85)](https://playnite.link/)
+[![MIT license](https://img.shields.io/badge/license-MIT-536471)](LICENSE)
 
-**Public development source · v0.5.119 · Playnite 10 Desktop · C# / WPF / .NET Framework 4.6.2**
+[Get started](#get-started) · [First scan](#your-first-scan) · [How matching works](#how-matching-works) · [Engineering case study](Docs/AI_ENGINEERING_CASE_STUDY.md)
 
-[Try or build the extension](#try-it) · [Matching examples](#how-it-decides) · [Evaluation](#what-we-tested) · [AI engineering case study](Docs/AI_ENGINEERING_CASE_STUDY.md)
+</div>
 
-![Playnite Desktop showing the Smart Metadata Matcher workspace, selected games and scan actions](Docs/readme/development-v05115-scan.png)
+Choose games in **Playnite 10 Desktop** and approve one scan. Smart Metadata Matcher checks each release against IGDB, fills missing fields and brings uncertain matches back for review. You can also preview every change.
 
-*Native workspace in v0.5.115. The current source also supports opening the workspace directly from selected games in Playnite.*
+![Playnite Desktop showing eight games, a search for Vale, one selected result and the switch to Review first](Docs/readme/v05125-walkthrough.gif)
 
-## From library selection to a finished batch
+*Sample library in Playnite 10.63. A search narrows eight games to two. Selecting Faraway Vale limits the review to one.* [View the first-use screen](Docs/readme/v05125-workspace.jpg)
 
-1. **Select games in Playnite.** Right-click and choose **Open in Smart Metadata Matcher**. Scan the selection, or explicitly choose all games in the filtered view. Each action shows its scope.
-2. **Choose how to apply changes.** An authorized automatic scan fills verified missing fields and preserves existing values and display titles. Choose **Review first** to see proposals before importing.
-3. **Resolve exceptions in one grid.** Compare the leading release, the alternatives and the evidence. **Confirm shown suggestions** applies to eligible recommendations in the current view and preserves explicit alternatives. Use **Exclude** or **Include** in a field cell to adjust the draft without leaving the row.
-4. **Approve and check the result.** **Review included (N)** identifies the checked games. History records committed changes. If artwork fails after other metadata saves, the affected game stays under **Need a check**. Conditional undo preserves later manual edits.
+## What it can do
 
-![Earlier native multi-game review showing candidate selectors and metadata columns in one grid](Docs/readme/development-v05113-matches.png)
+- **Spot gaps.** See local counts for missing descriptions, release dates, genres, developers, publishers, series, covers, backgrounds and icons.
+- **Distinguish releases.** Compare ports and editions while preserving sequel numbers, prototype labels and fan translation markers.
+- **Keep control.** Automatic updates preserve existing fields and display titles. In **Review first**, compare releases and include or exclude individual fields.
+- **Check results.** See updates and skipped fields together. Undo a recent import through **History** if the affected values still match the recorded update.
 
-*Native review grid in v0.5.113. Inline field inclusion and batch suggestion confirmation arrived in v0.5.118.*
+## Get started
 
-## How it decides
+**These instructions cover v0.5.125 on Windows.** You’ll need Playnite 10 Desktop and your own Twitch developer app for IGDB access. The [latest tagged download](https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.115-preview.1) is an older experimental build, v0.5.115 Preview 1, with a different setup screen.
 
-| Library case | What the evidence supports | User-visible outcome |
-| --- | --- | --- |
-| *Final Fantasy 2* on PSP | The plain title and platform fit two editions. v0.5.118 selected one automatically. | v0.5.119 presents both for review. |
-| *Shadow Warrior* or *Tomb Raider* | In the staged same-title cases, a local developer credit distinguished one catalog release. | The grid names the matching developer and recommends the supported release for confirmation. |
-| *Coin Digger* on GBA | The game identity can be supported while the catalog image is shared across platforms. | A development run imported four metadata groups and left the artwork for review. |
-| Prototype, ROM hack or fan translation | Removing the qualifier can turn a distinct work into an apparent match for the base game. | These markers survive title processing. Japanese kana voicing is also preserved where it changes the word. |
+### Get the current build
 
-The runtime resolver uses catalog evidence and deterministic rules. It requires no LLM subscription or model API key. Discovery, identity confirmation, and permission to write are separate decisions. Automatic and reviewed imports use the same writer, which rechecks the affected games and records the changes. [Resolver](Source/CatalogSmartResolver.cs) · [Title rules](Source/CatalogCore.cs) · [Approval contract](Source/WorkspaceReviewContract.cs) · [Journaled writer](Source/CatalogEnrichmentWriter.cs)
+Sign in to GitHub, open [Windows builds on main](https://github.com/HyunCafe/SmartMetadataMatcher-Public/actions/workflows/windows-ci.yml?query=branch%3Amain+event%3Apush) and choose a successful run for the version you want. Under **Artifacts**, download the `candidate-…` archive and extract it. [Artifacts expire](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts). This workflow keeps them for 14 days.
 
-## What we tested
+<details>
+<summary><strong>Build from source on Windows</strong></summary>
 
-| Evaluation | Result | What it establishes |
-| --- | --- | --- |
-| Same 17 labeled development fixtures, v0.5.117 → v0.5.118 | Correct automatic matches rose from 3/6 to 6/6 eligible cases. Wrong automatic matches fell from 4/17 to 0/17. | Specific regressions involving platform labels, ROM titles and look-alike releases. These cases helped develop the rules. |
-| Separate v0.5.119 replay of 24 historical and staged inputs | 9 automatic, 2 suggested, 11 manual comparisons, 2 without a compatible match. | How the resolver routed this batch. Original user-confirmed identities were unavailable, so these counts cannot estimate library-wide accuracy. |
-| Disposable Playnite database rehearsal | The reopened database and History reflected the automatic Sonic match, an explicit Shadow Warrior override and the Tomb Raider approval. An excluded genre and a control game retained their original values. | The tested write path respected the user's choices. The complete native click-through is still pending. |
-
-The development package loaded in Playnite 10.63. The public Windows workflow builds the extension, runs the offline tests, and compares the packaged DLL and manifest with the build output. Native interruption recovery and full-library performance remain open. [Windows CI runs](https://github.com/HyunCafe/SmartMetadataMatcher-Public/actions/workflows/windows-ci.yml) · [Release readiness](RELEASE_READINESS.md) · [Historical performance measurements](Docs/EVALUATION.md)
-
-## How I build with AI
-
-I started this project to fix gaps in my own game library. I set the product goals, choose which tradeoffs are acceptable, and make release decisions. I use AI to investigate competing explanations, implement changes, and find counterexamples to proposed rules.
-
-The PSP case illustrates the process. An earlier change correctly automated more labeled cases. Replaying different inputs then exposed a wrong automatic choice between editions. The fix keeps both candidates visible. A separate database rehearsal tested whether a user's explicit override survived batch confirmation all the way into History. That combination of a counterexample, a code change and an observable outcome is how I evaluate these iterations.
-
-[Engineering case study](Docs/AI_ENGINEERING_CASE_STUDY.md) · [Architecture](Docs/ARCHITECTURE.md) · [Resolver regression tests](Tests/CatalogSmartResolverTests.cs) · [Project history](CHANGELOG.md)
-
-## Try it
-
-**For v0.5.119**, build from this checkout on Windows with the .NET 10 SDK, PowerShell 7, Python 3 and Git. Run the following from the clean repository root:
+Install Git, the .NET 10 SDK, PowerShell 7 and Python 3.12. Make sure `python` is on your PATH. Run these commands in PowerShell.
 
 ```powershell
-pwsh -NoLogo -NoProfile -File .\Tools\Build-Candidate.ps1
+git clone https://github.com/HyunCafe/SmartMetadataMatcher-Public.git
+Set-Location SmartMetadataMatcher-Public
+pwsh -NoProfile -File .\Tools\Build-Candidate.ps1
 ```
 
-The build writes a candidate `.pext`, `SHA256SUMS.txt` and `build-evidence.json` under `Releases/CI/`. The [Windows workflow](https://github.com/HyunCafe/SmartMetadataMatcher-Public/actions/workflows/windows-ci.yml) also attaches these files to successful runs for a limited time.
+The [build script](Tools/Build-Candidate.ps1) requires a clean checkout. It runs the source checks and offline C# tests, then verifies the packaged files. Find the `.pext`, `SHA256SUMS.txt` and `build-evidence.json` in `Releases/CI/`. Building and testing require no IGDB credentials or personal library.
 
-**For a tagged download**, [v0.5.115 Preview 1](https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.115-preview.1) is the earlier experimental package. The [v0.5.17 beta](https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.17-beta.1) remains archived.
+</details>
 
-1. Back up both your Playnite library and extension data. Verify the package against its accompanying SHA-256 checksum.
-2. Open the `.pext` with Playnite 10 Desktop and restart. Open **Main menu → Extensions → Smart Metadata Matcher**.
-3. In **Settings → IGDB connection**, enter your own Twitch developer credentials, test the connection and save. Start with a small selection in **Review first**. [IGDB account setup](https://api-docs.igdb.com/#account-creation)
+### Install and connect
 
-Playnite 11 compatibility is unverified. [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
+1. **Start with a disposable Playnite 10 Desktop profile.** Compare the package’s SHA-256 hash with `SHA256SUMS.txt`. In the extracted folder, run `Get-FileHash -Algorithm SHA256 -Path .\*.pext`. Open the matching `.pext` with Playnite, approve installation and restart.
+2. **Open the workspace.** Choose **Playnite menu → Extensions → Smart Metadata Matcher**. To work with a selection, right-click games and choose **Open in Smart Metadata Matcher**.
+3. **Choose Connect IGDB.** Enter your Twitch app’s Client ID and Client Secret, then select **Connect and save**. This checks access and saves the verified pair encrypted for your Windows account. Your games stay selected. No scan starts.
+
+<details>
+<summary><strong>Where do I get a Client ID and Client Secret?</strong></summary>
+
+Enable two-factor authentication on your Twitch account. In the [Twitch developer console](https://dev.twitch.tv/console/apps), register an application with a unique name, `http://localhost` as the redirect URL and **Confidential** as the client type. Open **Manage**, copy the Client ID and choose **New Secret**. Generating a replacement invalidates the old secret.
+
+Use the app secret in the extension. Keep it out of screenshots, logs and issues. [IGDB account setup](https://api-docs.igdb.com/#account-creation) · [Twitch app registration](https://dev.twitch.tv/docs/authentication/register-app/) · [Privacy](PRIVACY.md)
+
+![The Connect to IGDB dialog with the setup instructions expanded and both fields empty](Docs/readme/v05125-connection.jpg)
+
+</details>
+
+## Your first scan
+
+**Make a restorable backup before importing.** In Playnite, choose **Library → Create backup** from the main menu. Include **Library**, **Library files** and **Extensions data** together. [Playnite restarts to make a backup](https://api.playnite.link/docs/manual/library/backup.html), so do this before building a large selection.
+
+Select a few games to try first. **Selected** uses highlighted eligible games. **All shown** uses every eligible game in the filtered view. Above 1,000 eligible games, use **Select a batch** to highlight one group at a time.
+
+| Goal | Steps |
+| --- | --- |
+| Preview changes | Check **Review first** and choose **Review selected**. Highlight a row to inspect it. Check the row to include changes. Choose **Review included** to verify the list before applying. |
+| Fill verified gaps automatically | Leave **Review first** off. Choose **Scan & apply selected**, check the game list and confirm your backup. |
+| See what needs attention | Open **Next steps** for decisions and retries or **All outcomes** for every game. If updates are paused, open **Recovery status**. |
+
+## How matching works
+
+| When Playnite shows… | What the extension checks | What happens |
+| --- | --- | --- |
+| *Final Fantasy 2* on PSP | Two plausible editions fit the title and platform. | Compare the editions before choosing. |
+| A unique title from Steam on Windows | The Steam product ID conflicts with the proposed IGDB record. | The title alone cannot authorize an update. |
+| A collection with one verified playable member | The member, platform and release evidence agree. | Fill verified details and reserve the member’s artwork and release date for review. |
+
+The [resolver](Source/CatalogSmartResolver.cs) uses deterministic rules and catalog evidence. **No language model or model API key is required at runtime.** Both modes use the [same writer](Source/CatalogEnrichmentWriter.cs). It rechecks the game before saving, records changes and stops when a conflicting edit makes an update unsafe. A stopped batch can contain earlier completed updates.
+
+## Engineering and evidence
+
+I built this extension to fix gaps in my own library. I use AI to investigate failures, propose changes and find counterexamples. I decide which behavior is safe to automate and what evidence a release needs. The [engineering case study](Docs/AI_ENGINEERING_CASE_STUDY.md) shows how a wrong Steam match led to a rule tested against ten variations.
+
+**C# · WPF · .NET Framework 4.6.2 · Playnite SDK 6.18.0**
+
+- [Architecture](Docs/ARCHITECTURE.md) · [Matching tests](Tests/CatalogSmartResolverTests.cs) · [Automation tests](Tests/Stage5IdentityAutomationTests.cs) · [Evaluation](Docs/EVALUATION.md)
+- [Release readiness](RELEASE_READINESS.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Report a problem](https://github.com/HyunCafe/SmartMetadataMatcher-Public/issues/new/choose)
+- [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
+
+Tested in disposable Playnite 10.63 profiles. Installer upgrades, live imports and interrupted-write recovery still need verification. Playnite 11 support is unverified.

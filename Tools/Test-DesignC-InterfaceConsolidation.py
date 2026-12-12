@@ -14,7 +14,7 @@ checks={
  'scanner separate from filters': 'scanBar.Children.Add(scanStatus);' in ui and 'var filterRow = new Grid' in ui,
  'status line no redundant banner': 'noticeFrame.Visibility = Visibility.Collapsed;' in ui,
  'settings still encrypted': 'new CatalogCredentialStore(dataPath).Save(clientId.Text, clientSecret.Password)' in ui,
- 'connection test still present': 'WorkspaceCatalogLookup.TestConnection(id, secret, testToken.Token)' in ui,
+ 'connection test still present': 'ShowConnectionDialog(WorkspaceCatalogLookup.TestConnection);' in ui and 'result=check(id,secret,token);' in ui,
   'unified scan replaces limited scan': 'StartSelectedWorkflow(WorkspaceScanScope.SelectedGames), true' in ui and 'Scan next 25 pending (review first)' not in ui,
   'standalone refresh retired': 'StartSavedRefresh' not in ui and 'VerifyFreshStrictEvidence(recheck, message => {' in ui,
  'stop reachable': 'scanOperation.Cancel()' in ui,

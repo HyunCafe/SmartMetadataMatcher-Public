@@ -86,9 +86,11 @@ namespace SmartMetadataMatcher
 
         // Deliberately no suggestion when another supported identity survives.
         // A suggestion is never a confirmation or import permission.
-        internal static long SuggestedChoice(List<RankedChoice> ranked)
+        internal static long SuggestedChoice(List<RankedChoice> ranked,long verifiedId=0)
         {
             if (ranked==null || ranked.Count==0) return 0;
+            if (verifiedId>0)
+                return ranked.Any(x=>x.Game.Id==verifiedId && x.Fit==IdentityPlatformFit.Compatible) ? verifiedId : 0;
             var lead=ranked[0];
             if (lead.Supported && ranked.Count(x=>x.Supported)==1) return lead.Game.Id;
             // A credit distinguishes homonyms for review only when we know the rivals' credits.
@@ -211,7 +213,8 @@ namespace SmartMetadataMatcher
                     token.ThrowIfCancellationRequested();
                     var pool=new List<CatalogGame>();
                     var match=WorkspaceCatalogLookup.Discover(input,CatalogCore.QueryVariants(input.Name,input.Platform),client,token,pool);
-                    var options=match.ReviewLeads??CatalogSmartResolver.ReviewLeads(input,pool);
+                    var options=match.NoCompatibleMatch ? new List<CatalogGame>() :
+                        match.ReviewLeads??CatalogSmartResolver.ReviewLeads(input,pool);
                     if (match.Game!=null && CatalogCore.CanAutoPlan(match)) options=new[]{match.Game}.Concat(options).ToList();
                     match.ReviewLeads=options;
                     matches.Add(input.Id,match);

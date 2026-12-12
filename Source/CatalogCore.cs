@@ -79,6 +79,7 @@ namespace SmartMetadataMatcher
 
     internal sealed class CatalogMatch
     {
+        internal long CollectionId, BaseReleaseId;
         public CatalogInput Input { get; set; }
         public CatalogGame Game { get; set; }
         public string MatchStatus { get; set; }
@@ -463,7 +464,7 @@ namespace SmartMetadataMatcher
             // Smart resolutions use independently checked rival ranking. The live
             // writer has a separate exact-ID recheck for these fresh-only decisions.
             if(match==null || match.ProviderCheckIncomplete || match.LookupLimited ||
-                !CatalogSmartResolver.LiveIdentityCompatible(match.Input,match.Game))return false;
+                !CatalogSmartResolver.LiveIdentityCompatible(match.Input,match.Game,collectionId:match.CollectionId,baseReleaseId:match.BaseReleaseId))return false;
             if(match!=null && match.SmartAutoEvidence && match.Input!=null &&
                 match.Game!=null && match.MatchStatus=="Strong candidate" &&
                 match.StructuredPlatformEvidence && match.PlatformMatches &&
@@ -554,7 +555,7 @@ namespace SmartMetadataMatcher
         {
             var text=title??"";
             return Regex.IsMatch(text,
-                @"(?:^|[\s:-])(?:beta(?:\s+test)?|playtest|starter\s+access|mod\s+sdk|launcher|dlc)(?:$|[\s:-])",
+                @"(?<![\p{L}\p{N}])(?:beta(?:\s+test)?|playtest|starter\s+access|mod\s+sdk|launcher|dlc)(?![\p{L}\p{N}])",
                 RegexOptions.IgnoreCase) ||
                 Regex.IsMatch(text,@"(?:[-:]\s*legacy(?:\s+mode)?|\s+legacy\s+mode)\s*$",
                     RegexOptions.IgnoreCase);

@@ -1,6 +1,6 @@
 # Architecture and safety boundaries
 
-This document maps the **current source implementation** of Smart Metadata Matcher. The public development source is **v0.5.115**. The published [`v0.5.17-beta.1`](https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.17-beta.1) package predates the title-independent matching revisions on `main`. This is an implementation guide, **not** a runtime certification or a claim of measured matching accuracy.
+This guide follows the [current source](../extension.yaml) from library selection to conditional undo. See [release readiness](../RELEASE_READINESS.md) for the builds and behaviors verified in Playnite.
 
 ## Execution model
 
@@ -35,9 +35,13 @@ Library Workspace and History presentation
 
 The diagram groups responsibilities; it does not imply that each component directly calls the next or that the whole batch is one transaction.
 
-## Continuing workflow requirement (2026-11-28)
+## Scan and review
 
 One authorized scan must resolve identities, check fields and apply verified missing-only changes automatically within its authorized scope. Manual intervention is for genuine exceptions (uncertain identity, protected choices requiring a new decision, drafts, conflicts or safety failures), not routine cache refresh or field verification. Keep review-first and explicit overrides available. No broadening of write permissions: exact identity checks, backup acknowledgement, current-value guards, shared writer, journal, undo and recovery remain mandatory. Internal state should drive actionable user-visible outcomes rather than expose required implementation steps. This is a continuing acceptance requirement, not a claim of current end-to-end parity.
+
+The main menu opens a local overview with no selected game. The game menu passes explicit game IDs. Filtering never substitutes a different game for a hidden selection. The batch picker uses the visible order and selects up to 1,000 eligible games. Selecting a batch or saving a connection never authorizes a scan.
+
+For Windows-only games from the supported Steam integration, the resolver checks product evidence even when one exact title appears unique. A competing product can prevent automatic approval. A missing link leaves other independent evidence available. For an identified collection member, the writer rechecks the collection link and holds back the member’s artwork and release date. For a linked platform edition, it verifies the link to the parent again.
 
 Automatic scan applies already verified identities first. It then alternates bounded discovery, exact-ID pages, and the same missing-field commit path. Earlier commits remain durable when later waves stop. Protected choices stay visible. Discovery passes compatible leads to the review workspace even when the available evidence cannot authorize an import.
 
@@ -47,11 +51,11 @@ Scan results and Review first use the same review workspace. An explicit match c
 
 | Stage | Principal code | Boundary and behavior |
 | --- | --- | --- |
-| Read local game state | [`LibraryWorkspacePreview`](../Source/LibraryWorkspacePreview.cs), [`WorkspaceTaskClassifier`](../Source/WorkspaceTaskClassifier.cs) | Reads Playnite title, platform and metadata through the SDK. Scanning leaves ROM files, launch actions and Playnite metadata alone. |
+| Read local game state | [`LibraryWorkspacePreview`](../Source/LibraryWorkspacePreview.cs), [`WorkspaceTaskClassifier`](../Source/WorkspaceTaskClassifier.cs) | Reads Playnite title, platform and metadata through the SDK. Local inspection and review discovery leave game data unchanged. Approved imports can update Playnite metadata. ROMs and launch actions stay untouched. |
 | Query remote catalog | [`IgdbReadOnly`](../Source/IgdbReadOnly.cs) | Requests Twitch OAuth and IGDB search/identity data. Game lookup terms and network information leave the machine; a successful lookup is not identity proof. |
 | Evaluate candidates | [`CatalogCore`](../Source/CatalogCore.cs), [`CatalogSmartResolver`](../Source/CatalogSmartResolver.cs) | Compares title, platform, ordinals, editions, release data and plausible rivals. Similarity and ranking points are heuristics, not calibrated correctness probabilities. Search results are bounded and may be incomplete. |
 | Prepare a reviewed selection | [`WorkspaceBatchReview`](../Source/WorkspaceBatchReview.cs), [`WorkspaceFreshStrictLookup`](../Source/WorkspaceFreshStrictLookup.cs) | Treats fresh strict evidence and user confirmation as distinct entry points to live, exact-field review. |
-| Approve and recheck | [`WorkspaceReviewContract`](../Source/WorkspaceReviewContract.cs), [`WorkspaceImportCoordinator`](../Source/WorkspaceImportCoordinator.cs) | Freezes the selected games, exact IDs, drafts and proposed titles after field review. Review-first requires itemized approval and backup acknowledgement. The optional scan-and-apply operation accepts a bounded list of games and a separate backup acknowledgement up front. It fills missing fields only and sends uncertain identities and drafts to review. The coordinator rechecks each live Playnite snapshot. |
+| Approve and recheck | [`WorkspaceReviewContract`](../Source/WorkspaceReviewContract.cs), [`WorkspaceImportCoordinator`](../Source/WorkspaceImportCoordinator.cs) | Freezes the selected games, exact IDs, drafts and proposed titles after field review. Review-first requires itemized approval and backup acknowledgement. The default scan-and-apply operation accepts a bounded list of games and a separate backup acknowledgement up front. It fills missing fields only and sends uncertain identities and drafts to review. The coordinator rechecks each live Playnite snapshot. |
 | Apply and recover | [`CatalogEnrichmentWriter`](../Source/CatalogEnrichmentWriter.cs), [`EnrichmentJournal`](../Source/EnrichmentJournal.cs), [`CatalogMediaStagingJournal`](../Source/CatalogMediaStagingJournal.cs) | Writes approved Playnite metadata serially, records write-ahead intent and staged media, and stops on failure. Completed changes are not rolled back atomically as a batch. |
 
 ## Persistence and recovery
@@ -82,7 +86,7 @@ For the remaining verification gates see [release readiness](../RELEASE_READINES
 
 ## Remaining maintenance priorities
 
-- The consolidated multi-game review matrix is implemented in the workspace partials. Native review-first batch imports, cancellation, undo and interruption recovery still require acceptance.
+- The consolidated multi-game review matrix is implemented in the workspace partials. Native review-first batch imports, cancellation, conditional undo after later edits and interruption recovery still require acceptance.
 - Cache compaction and startup still process the entire v1 snapshot. Measure larger libraries near the storage cap before changing that format.
 - A separate review action can start a separate IGDB session. The common transport keeps exact reads fresh and discovery reuse local to a session.
 - Keep compile and package checks for structural invariants. Prefer behavioral tests for edition evidence, write scope, and error paths as those areas change.

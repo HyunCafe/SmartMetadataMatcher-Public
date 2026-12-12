@@ -83,8 +83,9 @@ internal static class CatalogSmartResolverTests
         Expect(WorkspaceIdentityRules.SuggestedChoice(WorkspaceIdentityRules.RankOptions(input,peers,new HashSet<long>(),out skipped))==0,
             "shared developer cannot distinguish the plausible original");
         discovery.LookupLimited=true;
-        Expect(CatalogSmartResolver.ReviewLeads(input,pool,discovery).Contains(sequel),
-            "incomplete discovery keeps the broader manual search leads");
+        Expect(CatalogSmartResolver.ReviewLeads(input,pool,discovery).Count==2 &&
+            !CatalogSmartResolver.ReviewLeads(input,pool,discovery).Contains(sequel),
+            "incomplete discovery keeps possible homonyms without offering an explicit sequel");
     }
 
     internal static void Run()

@@ -30,7 +30,7 @@ checks={
  'whole library snapshot rechecked':'frozen.EnsureCurrent(id=>' in ui,
  'all current metadata captured':'WorkspaceNativeApprovedSnapshot.Capture(api.Database.Games[selected.GameId])' in ui,
  'before and after approval checks':ui.count('frozen.EnsureSamePlan(approved.Select(')==2,
- 'one batch final review':'Final Design C import approval — verified batch' in ui,
+ 'one batch final review':'confirm.Title="Confirm changes to selected games"' in ui and 'footer.Children.Add(BackupHelp());' in ui,
  'review all field rows':'ApprovalFields(plan.SelectMany(x=>verifiedDetails[x.GameId]).ToList(),true)' in ui,
  'exact Playnite title included':'AddColumn(fields,"In Playnite","Current"' in ui and
     'AddColumn(fields,"After import","PlannedAction"' in ui,

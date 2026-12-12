@@ -49,7 +49,7 @@ namespace SmartMetadataMatcher
             RecoveryRequired.Add(new KeyValuePair<Guid,string>(input.Id,input.Name+" — Write outcome requires inspection: "+reason));
         }
         internal string StopReason;
-        internal readonly List<KeyValuePair<Guid,string>> ArtworkWarnings = new List<KeyValuePair<Guid,string>>();
+        internal readonly List<KeyValuePair<Guid,string>> FieldWarnings = new List<KeyValuePair<Guid,string>>();
         internal readonly List<KeyValuePair<Guid,string>> Exceptions = new List<KeyValuePair<Guid,string>>();
         internal readonly HashSet<Guid> IdentityExceptions = new HashSet<Guid>();
         internal readonly Dictionary<Guid,List<CatalogGame>> IdentityAlternatives = new Dictionary<Guid,List<CatalogGame>>();
@@ -77,7 +77,7 @@ namespace SmartMetadataMatcher
             Applied+=retry.Applied;
             Unchanged+=retry.Unchanged;
             UpdatedEntries.AddRange(retry.UpdatedEntries);
-            ArtworkWarnings.AddRange(retry.ArtworkWarnings);
+            FieldWarnings.AddRange(retry.FieldWarnings);
             NoChangeDetails.AddRange(retry.NoChangeDetails);
             NoCatalogMatch.AddRange(retry.NoCatalogMatch);
             CouldNotCheck.AddRange(retry.CouldNotCheck);
@@ -106,7 +106,7 @@ namespace SmartMetadataMatcher
             if (RecoveryRequired.Count>0) totals.Add(RecoveryRequired.Count+" need recovery inspection");
             if (NotProcessed(count)>0) totals.Add(NotProcessed(count)+" not processed");
             return String.Join("  ·  ",totals)+
-                (ArtworkWarnings.Count==0 ? "" : "\n"+ArtworkWarnings.Count+" updated with artwork left for review.")+
+                (FieldWarnings.Count==0 ? "" : "\n"+FieldWarnings.Count+" updated with fields left for review.")+
                 (StopReason==null ? "" : "\n"+StopReason);
         }
     }
@@ -453,7 +453,7 @@ namespace SmartMetadataMatcher
                                     needsCompaction=true;
                                 }
                                 bool factsChanged=conflict==null && strict &&
-                                    (!item.Saved.MatchesProviderFacts(input,exact) || !CatalogSmartResolver.LiveIdentityCompatible(input,exact));
+                                    (!item.Saved.MatchesProviderFacts(input,exact) || !CatalogSmartResolver.LiveIdentityCompatible(input,exact,collectionId:item.Saved.CollectionId,baseReleaseId:item.Saved.BaseReleaseId));
                                 if (conflict!=null || factsChanged)
                                 {
                                     var rejected=item.RecoverConfirmation ? item.Saved :
@@ -493,18 +493,26 @@ namespace SmartMetadataMatcher
                                     else result.NoChange(input,comparison.UnavailableFields);
                                     continue;
                                 }
-                                // IGDB's game-level image IDs do not identify which platform they depict.
-                                var held=comparison.ArtworkForReview;
+                                // A member's release date and images may describe its standalone release.
+                                // Automatic mode can still import other verified missing member fields.
+                                bool collection=strict && item.Saved.CollectionId>0;
+                                var held=collection ? comparison.Fields.Where(field=>field.MayAdd &&
+                                    (field.Field=="Release date" || field.Field=="Cover" || field.Field=="Background" ||
+                                     field.Field=="Icon")).Select(field=>field.Field).ToList() : comparison.ArtworkForReview;
                                 CatalogImportDraft fieldLimits=null;
-                                string artworkReason=null;
+                                var warnings=new List<string>();
+                                if (comparison.IncompleteMask!=0)
+                                    warnings.Add("Incomplete IGDB data for "+CatalogEnrichmentNeeds.Describe(comparison.IncompleteMask)+".");
                                 if (held.Count>0)
                                 {
                                     fieldLimits=WorkspaceDraftPolicy.New(input,comparison);
                                     foreach (var field in held) WorkspaceDraftPolicy.SetIncluded(fieldLimits,field,false);
-                                    artworkReason="Review "+String.Join(", ",held)+": IGDB lists several platforms without identifying the artwork's platform.";
+                                    warnings.Add("Review "+String.Join(", ",held)+(collection
+                                        ? ": IGDB lists these for the member and does not verify them for this collection release."
+                                        : ": IGDB lists several platforms without identifying the artwork's platform."));
                                     if (held.Count==comparison.PossibleAdditions)
                                     {
-                                        result.ForReview(input,artworkReason);
+                                        result.ForReview(input,String.Join(" ",warnings));
                                         continue;
                                     }
                                 }
@@ -516,17 +524,17 @@ namespace SmartMetadataMatcher
                                     var outcome=WorkspaceNativeSingleImport.ExecuteCore(api,path,review,live,item.Before,
                                         dispatcher,input.Id,id,exact.Name,input.Name,fieldLimits,credentials.ClientId,
                                         credentials.ClientSecret,token,strict,client,exact,false,persistence);
+                                    if (outcome.HasOmissions) warnings.Add("Omitted artwork: "+outcome.OmittedArtwork+".");
                                     if (outcome.NoChanges && outcome.HasOmissions)
-                                        result.NotChecked(input,"Artwork not downloaded: "+outcome.OmittedArtwork);
-                                    else if (outcome.NoChanges && artworkReason!=null) result.ForReview(input,artworkReason);
+                                        result.NotChecked(input,String.Join(" ",warnings));
+                                    else if (outcome.NoChanges && warnings.Count>0) result.ForReview(input,String.Join(" ",warnings));
                                     else if (outcome.NoChanges) result.NoChange(input,"Writer completed without changes; no journaled update.");
                                     else
                                     {
                                         result.Applied++;
                                         result.UpdatedEntries.Add(outcome.Entry);
-                                        if (artworkReason!=null || outcome.HasOmissions)
-                                            result.ArtworkWarnings.Add(new KeyValuePair<Guid,string>(input.Id,
-                                                input.Name+" — updated. "+artworkReason+(outcome.HasOmissions ? " Artwork omitted: "+outcome.OmittedArtwork : "")));
+                                        if (warnings.Count>0)
+                                            result.FieldWarnings.Add(new KeyValuePair<Guid,string>(input.Id,String.Join(" ",warnings)));
                                     }
                                 }
                                 catch (ImportItemUnavailableException ex)

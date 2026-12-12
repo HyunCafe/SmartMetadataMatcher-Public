@@ -19,7 +19,7 @@ assertions={
  'read only previous state': 'WorkspaceReviewContract.Capture(plan,verifiedTargets,verifiedDetails)' in ui,
  'verify frozen plan': 'frozen.EnsureSamePlan(new[] {Tuple.Create(' in ui,
  'verify immediately after approval': 'if (confirm.ShowDialog()!=true || backup.IsChecked!=true) return;' in ui and 'frozen.EnsureCurrent(id =>' in ui,
- 'separate final approval': 'Final Design C import approval — one game' in ui,
+ 'separate final approval': 'confirm.Title="Confirm changes to this game"' in ui and 'footer.Children.Add(BackupHelp());' in ui,
  'backup acknowledgement starts off': 'I verified a restorable backup of my Playnite library AND extension data.' in ui and 'approve.IsEnabled=false;' in ui,
  'backup unlocks apply only': 'backup.Checked+=(s,e)=>approve.IsEnabled=true;' in ui,
  'exact title prominently visible': 'Display title after import:' in ui,

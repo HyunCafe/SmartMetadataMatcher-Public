@@ -25,7 +25,8 @@ namespace SmartMetadataMatcher
                 return Limited(CatalogCore.Choose(input,found),"Playnite platform mapping could not be established.");
             try
             {
-                var result=ResolveByTitle(input,found,all,client,token,title,platforms);
+                List<CatalogGame> exactTitle;
+                var result=ResolveByTitle(input,found,all,client,token,title,platforms,out exactTitle);
                 if (CatalogCore.CanAutoPlan(result) && NeedsPlatformEditionCheck(title,result.Game,platforms))
                 {
                     // A later port on the requested platform may coexist with a native edition.
@@ -58,10 +59,14 @@ namespace SmartMetadataMatcher
                         result.Reason="Multiple releases share this title on the requested platform. Check the edition you own.";
                     }
                 }
-                if (CatalogCore.CanAutoPlan(result)) return result;
+                // A unique title can still refer to a different Steam product.
+                // Check official Windows library IDs before accepting the title path.
+                bool checkProduct=SteamProductScope(input,platforms);
+                if (!checkProduct && CatalogCore.CanAutoPlan(result)) return result;
                 bool baseTitle=!CatalogCore.HasNonBaseEditionQualifier(title) && !CatalogCore.IsTestingOnly(title);
 
-                if (baseTitle && input.SteamAppId>0 && platforms.Length==1 && platforms[0]==6)
+                long steamReleaseId=0;
+                if (baseTitle && checkProduct)
                 {
                     bool complete;
                     var ids=client.FindSteamIdentities(input.SteamAppId,token,out complete);
@@ -73,48 +78,37 @@ namespace SmartMetadataMatcher
                         result.MatchStatus="Review";
                         return NeedsReview(result,"This Steam product is linked to multiple IGDB identities.");
                     }
+                    if (all.Any(g=>g!=null && HasSteamLink(input,g) && !ids.Contains(g.Id)))
+                        return Limited(result,"The catalog and Steam product links disagree.");
+                    // A complete exact-title hit can already corroborate this link.
+                    // The write path still requires its separate live exact-ID read.
+                    if (ids.Count==1 && CatalogCore.CanAutoPlan(result) && result.Game.Id==ids[0] &&
+                        HasSteamLink(input,result.Game) && exactTitle.Any(g=>g.Id==ids[0] && HasSteamLink(input,g)))
+                        return result;
                     if (ids.Count==1)
                     {
                         var linked=client.InspectCandidateIds(ids,token,true).SingleOrDefault();
                         if (linked==null || !HasSteamLink(input,linked))
                             return Limited(result,"The IGDB game did not corroborate the Steam product link.");
                         all.Add(linked);
-                        if (SteamLinkedTitleCompatible(input,linked,title) &&
-                            !HasConflictingRepresentations(input,all.Where(g=>g.Id==linked.Id)))
+                        if (HasConflictingRepresentations(input,all.Where(g=>g.Id==linked.Id)))
+                            return Limited(result,"The linked Steam game has conflicting catalog evidence.");
+                        if (SteamLinkedTitleCompatible(input,linked,title))
                             return new CatalogMatch {Input=input,Game=linked,MatchStatus="Strong candidate",
                                 PlatformMatches=true,StructuredPlatformEvidence=true,SmartAutoEvidence=true,
                                 CandidatesFound=result.CandidatesFound,Reason="Unique Steam product link and exact title or catalog alias; live ID preflight required"};
-                        result.CandidateScopeChecked=false;
-                        result.LookupLimited=false;
-                        result.MatchStatus="Review";
-                        return NeedsReview(result,"The linked Steam product conflicts with title, platform or edition evidence.");
+                        // A store can use the original title for a separate platform edition.
+                        // Keep the linked ID binding while checking its catalog lineage.
+                        steamReleaseId=linked.Id;
                     }
                 }
 
-                // A recognized bundle can guide member search. A different
-                // release of a member never inherits the container's metadata.
-                var component=Regex.Match(title,@"^(?<bundle>.+?)\s+[-–—]\s+(?<member>.+)$");
-                if (baseTitle && component.Success)
+                if (checkProduct && steamReleaseId==0 && CatalogCore.CanAutoPlan(result)) return result;
+                var component=CollectionTitle.Match(title);
+                if (baseTitle && steamReleaseId==0 && component.Success)
                 {
-                    var bundle=MergeCandidates(all).Where(g=>g.GameTypeId==3 &&
-                        CatalogCore.CoversPlatforms(g.PlatformIds,platforms) &&
-                        String.Equals(g.Name,component.Groups["bundle"].Value,StringComparison.OrdinalIgnoreCase)).ToList();
-                    if (bundle.Count==1)
-                    {
-                        bool complete;
-                        var members=client.SearchExactTitle(component.Groups["member"].Value,token,out complete);
-                        if (!complete) return Limited(result,"The collection member search was incomplete.");
-                        var leads=members.Where(g=>g.Id!=bundle[0].Id && g.BundleIds!=null && g.BundleIds.Contains(bundle[0].Id) &&
-                            CatalogCore.CoversPlatforms(g.PlatformIds,platforms) &&
-                            IsPlayable(g,3,component.Groups["member"].Value)).ToList();
-                        if (leads.Count>0)
-                        {
-                            all.AddRange(leads);
-                            return new CatalogMatch {Input=input,MatchStatus="Review",Game=leads.Count==1 ? leads[0] : null,
-                                ReviewLeads=leads.Take(8).ToList(),CandidatesFound=result.CandidatesFound,
-                                Reason="Exact catalog member linked to this collection. Confirm the intended release."};
-                        }
-                    }
+                    var collection=ResolveCollectionMember(input,result,all,client,token,component);
+                    if (collection!=null) return collection;
                 }
 
                 // Search the provider's recorded alternate titles only when the
@@ -137,8 +131,21 @@ namespace SmartMetadataMatcher
                         if (!CatalogCore.CanAutoPlan(withAliases) && linked.Any(g=>
                             CatalogCore.CoversPlatforms(g.PlatformIds,platforms) && IsPlausible(input,g,platforms)))
                             withAliases.MatchStatus="Review";
-                        result=withAliases;
+                        if (steamReleaseId==0 || withAliases.Game==null || withAliases.Game.Id==steamReleaseId)
+                            result=withAliases;
                     }
+                }
+                if (baseTitle && !CatalogCore.CanAutoPlan(result))
+                {
+                    var platformRelease=ResolvePlatformRelease(input,result,all,exactTitle,title,platforms,steamReleaseId);
+                    if (platformRelease!=null) return platformRelease;
+                }
+                if (steamReleaseId>0)
+                {
+                    if (CatalogCore.CanAutoPlan(result) && result.Game.Id==steamReleaseId) return result;
+                    result.CandidateScopeChecked=false;
+                    result.MatchStatus="Review";
+                    return NeedsReview(result,"The linked Steam product conflicts with title, platform or edition evidence.");
                 }
                 if (result.CandidateScopeChecked && !CatalogCore.CanAutoPlan(result) &&
                     result.PlausibleCandidates.Count==0 && NoCompatibleLead(input,all))
@@ -159,7 +166,7 @@ namespace SmartMetadataMatcher
                             all.AddRange(linked);
                         }
                         var derived=new CatalogInput {Name=lead,Platform=input.Platform,TargetPlatformIds=platforms};
-                        result.ReviewLeads=ReviewAlternatives(derived,all);
+                        result.ReviewLeads=ReviewLeads(input,all);
                         if (!NoCompatibleLead(derived,all)) return result;
                     }
                     result.NoCompatibleMatch=true;
@@ -180,9 +187,139 @@ namespace SmartMetadataMatcher
             }
         }
 
-        private static CatalogMatch ResolveByTitle(CatalogInput input,List<CatalogGame> found,List<CatalogGame> all,
-            IgdbReadOnly client,CancellationToken token,string title,long[] platforms)
+        private static CatalogMatch ResolvePlatformRelease(CatalogInput input,CatalogMatch current,
+            List<CatalogGame> all,List<CatalogGame> exactTitle,string title,long[] platforms,long steamReleaseId)
         {
+            if (!current.CandidateScopeChecked || current.LookupLimited || current.ProviderCheckIncomplete ||
+                current.PlausibleCandidates==null || current.PlausibleCandidates.Count!=0 || exactTitle.Count!=1)
+                return null;
+            var original=exactTitle[0];
+            if (original.GameTypeId!=0 || original.ParentGameId.GetValueOrDefault()>0 ||
+                original.VersionParentId.GetValueOrDefault()>0 || !KnownPlatforms(original) ||
+                original.PlatformIds.Intersect(platforms).Any() ||
+                all.Any(g=>g.Id==original.Id && (!KnownPlatforms(g) || g.PlatformIds.Intersect(platforms).Any() ||
+                    g.GameTypeId!=original.GameTypeId || !String.Equals(g.Name,original.Name,StringComparison.OrdinalIgnoreCase))))
+                return null;
+
+            var ids=all.Where(g=>g.Id!=original.Id && PlatformEditionRival(original,g,platforms))
+                .Select(g=>g.Id).Distinct().ToList();
+            if (ids.Count!=1 || (steamReleaseId>0 && ids[0]!=steamReleaseId)) return null;
+            var family=all.Where(g=>g.Id==ids[0]).ToList();
+            // Every observation of the release must confirm the same relationship.
+            if (family.Any(g=>!CatalogCore.CoversPlatforms(g.PlatformIds,platforms) ||
+                !MatchesLinkedPlatformRelease(title,g,original.Id))) return null;
+            var exactFamilyInput=new CatalogInput {Name=family[0].Name,Platform=input.Platform,TargetPlatformIds=platforms};
+            if (HasConflictingRepresentations(exactFamilyInput,family)) return null;
+            var release=MergeCandidates(family).Single();
+            var year=input.LocalReleaseYear;
+            if (year>=1970 && !input.LocalReleaseFromMatcher && steamReleaseId==0 &&
+                year!=original.FirstReleaseYear &&
+                !(original.ReleaseDates??new List<CatalogRelease>()).Any(r=>r!=null && r.PlatformId>0 && r.Year==year) &&
+                !platforms.Any(p=>PlatformYears(release,p).Contains(year)))
+                return null;
+
+            return new CatalogMatch {Input=input,Game=release,BaseReleaseId=original.Id,MatchStatus="Strong candidate",
+                StructuredPlatformEvidence=true,PlatformMatches=true,SmartAutoEvidence=true,
+                CandidateScopeChecked=true,PlausibleCandidates=new List<CatalogGame>{release},
+                CandidatesFound=current.CandidatesFound,
+                Reason="One catalog-linked edition for the requested platform; the original is listed on other platforms."};
+        }
+
+        private static bool MatchesLinkedPlatformRelease(string title,CatalogGame release,long baseReleaseId)
+        {
+            if (baseReleaseId<=0 || release.Id==baseReleaseId || release.ParentGameId!=baseReleaseId ||
+                (release.GameTypeId!=9 && release.GameTypeId!=10 && release.GameTypeId!=11) ||
+                (release.VersionParentId.GetValueOrDefault()>0 && release.VersionParentId!=baseReleaseId) ||
+                !IsPlayable(release,3,release.Name))
+                return false;
+            // A parent link cannot explain away an added installment number.
+            return RelatedEditionName(title,release.Name) && NumericIdentityCompatible(Tokens(title),Tokens(release.Name));
+        }
+
+        private static readonly Regex CollectionTitle = new Regex(@"^(?<bundle>.+?)\s+[-–—]\s+(?<member>.+)$",
+            RegexOptions.CultureInvariant);
+
+        private static CatalogMatch ResolveCollectionMember(CatalogInput input,CatalogMatch original,
+            List<CatalogGame> discovered,IgdbReadOnly client,CancellationToken token,Match component)
+        {
+            var platforms=CatalogCore.TargetPlatforms(input);
+            var bundleName=component.Groups["bundle"].Value;
+            var memberName=component.Groups["member"].Value;
+            var observed=discovered.Where(g=>g!=null && g.GameTypeId==3 && CatalogCore.CoversPlatforms(g.PlatformIds,platforms) &&
+                String.Equals(g.Name,bundleName,StringComparison.OrdinalIgnoreCase)).ToList();
+            if (observed.Count==0) return null;
+
+            bool complete;
+            var members=client.SearchExactTitle(memberName,token,out complete);
+            if (!complete) return Limited(original,"The collection member search was incomplete.");
+            var linked=members.Where(g=>CatalogCore.CoversPlatforms(g.PlatformIds,platforms) &&
+                IsPlayable(g,3,memberName) && observed.Any(pack=>g.Id!=pack.Id && g.BundleIds!=null &&
+                    g.BundleIds.Contains(pack.Id))).ToList();
+            if (linked.Count==0) return null;
+            var review=new CatalogMatch {Input=input,MatchStatus="Review",
+                Game=linked.Count==1 ? linked[0] : null,ReviewLeads=linked.Take(8).ToList(),
+                CandidatesFound=original.CandidatesFound,
+                Reason="Exact catalog member linked to this collection. Confirm the intended release."};
+            discovered.AddRange(linked);
+            if (original.LookupLimited || original.ProviderCheckIncomplete)
+                return Limited(review,"The full-name rival search was incomplete.");
+            if (!original.CandidateScopeChecked || linked.Count!=1 ||
+                original.PlausibleCandidates.Any(g=>!observed.Any(pack=>pack.Id==g.Id)))
+                return review;
+
+            var member=linked[0];
+            var bundles=client.SearchExactTitle(bundleName,token,out complete);
+            if (!complete) return Limited(review,"The named collection search was incomplete.");
+            var compatibleBundles=bundles.Where(g=>(!KnownType(g) || g.GameTypeId==3) &&
+                (!KnownPlatforms(g) || CatalogCore.CoversPlatforms(g.PlatformIds,platforms))).ToList();
+            if (compatibleBundles.Count!=1) return review;
+            var bundle=compatibleBundles[0];
+            if (bundle.GameTypeId!=3 || !CatalogCore.CoversPlatforms(bundle.PlatformIds,platforms) ||
+                !observed.Any(g=>g.Id==bundle.Id) || !LiveIdentityCompatible(input,member,collectionId:bundle.Id))
+                return review;
+            var bundleContext=new CatalogInput {Name=bundleName,Platform=input.Platform,TargetPlatformIds=platforms};
+            if (HasConflictingRepresentations(bundleContext,discovered.Concat(bundles)))
+                return Limited(review,"The catalog disagrees about the named collection.");
+
+            if (BuildPrefixQuery(memberName,platforms).Length==0) return review;
+            var prefix=client.SearchTitlePrefix(memberName,platforms,token);
+            if (!CompletePrefix(prefix,platforms))
+                return Limited(review,"The collection member's platform editions could not be checked completely.");
+            var memberContext=new CatalogInput {Name=memberName,Platform=input.Platform,TargetPlatformIds=platforms};
+            var family=members.Concat(prefix).Concat(discovered).Where(g=>g!=null).ToList();
+            var aliasIds=client.FindExactAliasIdentities(memberName,token,out complete);
+            if (!complete) return Limited(review,"The collection member's alternate titles could not be checked completely.");
+            if (aliasIds.Count>0)
+            {
+                var aliases=client.InspectCandidateIds(aliasIds,token,true);
+                if (aliases.Count!=aliasIds.Count || aliases.Any(g=>!HasExactAlias(memberName,g)))
+                    return Limited(review,"The catalog did not corroborate every collection member alias.");
+                family.AddRange(aliases);
+            }
+            if (HasConflictingRepresentations(memberContext,family) ||
+                family.Any(g=>g.Id==member.Id && g.BundleIds!=null && !g.BundleIds.Contains(bundle.Id)))
+                return Limited(review,"The catalog disagrees about the collection member.");
+            var rivals=MergeCandidates(family.Where(g=>g.Id!=member.Id && g.Id!=bundle.Id &&
+                (PlatformEditionRival(member,g,platforms) || HasExactAlias(memberName,g) &&
+                    (!KnownPlatforms(g) || CatalogCore.CoversPlatforms(g.PlatformIds,platforms)) &&
+                    (!KnownType(g) || IsPlayable(g,3,memberName))))).ToList();
+            if (rivals.Count>0)
+            {
+                review.ReviewLeads=new[]{member}.Concat(rivals).Take(8).ToList();
+                review.Reason="More than one plausible release fits the collection member. Confirm the intended release.";
+                return review;
+            }
+            return new CatalogMatch {Input=input,Game=member,CollectionId=bundle.Id,
+                MatchStatus="Strong candidate",StructuredPlatformEvidence=true,PlatformMatches=true,
+                SmartAutoEvidence=true,CandidateScopeChecked=true,PlausibleCandidates=new List<CatalogGame>{member},
+                CandidatesFound=family.Select(g=>g.Id).Distinct().Count(),
+                Reason="One exact playable member of the named collection on the selected platform after rival checks."};
+        }
+
+        private static CatalogMatch ResolveByTitle(CatalogInput input,List<CatalogGame> found,List<CatalogGame> all,
+            IgdbReadOnly client,CancellationToken token,string title,long[] platforms,out List<CatalogGame> exactTitle)
+        {
+            exactTitle=new List<CatalogGame>();
             var original=CatalogCore.Choose(input,found);
             bool saturated=client.DiscoveryTruncated;
             bool scopedComplete=!saturated || client.RecoverTruncatedDiscovery(platforms,all,token);
@@ -228,6 +365,7 @@ namespace SmartMetadataMatcher
             }
             bool exactComplete;
             var exact=client.SearchExactTitle(title,token,out exactComplete);
+            exactTitle=exact;
             all.AddRange(exact);
             if (!exactComplete)
                 return Limited(CatalogCore.Choose(input,MergeCandidates(all)),"Exact rival search was unavailable or truncated.");
@@ -297,9 +435,14 @@ namespace SmartMetadataMatcher
         {
             if (KnownPlatforms(candidate) && !CatalogCore.CoversPlatforms(candidate.PlatformIds,platforms)) return false;
             if (KnownType(candidate) && !IsPlayable(candidate,3,candidate.Name)) return false;
-            var canonical=Tokens(winner.Name);
-            if (EqualTokens(canonical,Tokens(candidate.Name))) return true;
-            var edition=Regex.Match(candidate.Name??"", @"^(?<base>.+?)(?:\s*[:–—]\s*|\s+-\s+)(?<edition>.+)$");
+            return RelatedEditionName(winner.Name,candidate.Name);
+        }
+
+        private static bool RelatedEditionName(string title,string candidateTitle)
+        {
+            var canonical=Tokens(title);
+            if (EqualTokens(canonical,Tokens(candidateTitle))) return true;
+            var edition=Regex.Match(candidateTitle??"", @"^(?<base>.+?)(?:\s*[:–—]\s*|\s+-\s+)(?<edition>.+)$");
             return edition.Success && EqualTokens(canonical,Tokens(edition.Groups["base"].Value)) &&
                 Regex.IsMatch(edition.Groups["edition"].Value,@"\b(edition|remaster(?:ed)?|remake)\b",RegexOptions.IgnoreCase);
         }
@@ -674,6 +817,8 @@ namespace SmartMetadataMatcher
                 var rows=group.ToList();
                 if(rows.Count<2 || !rows.Any(g=>IsPlausible(input,g,platforms)))continue;
                 if(rows.Select(g=>g.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()>1 ||
+                    (SteamProductScope(input,platforms) && rows.Where(g=>g.SteamAppIds!=null && g.SteamAppIds.Count>0)
+                        .Select(g=>HasSteamLink(input,g)).Distinct().Count()>1) ||
                     rows.Where(g=>g.GameTypeId.HasValue).Select(g=>g.GameTypeId).Distinct().Count()>1 ||
                     rows.Where(g=>g.FirstReleaseYear>=1970).Select(g=>g.FirstReleaseYear).Distinct().Count()>1 ||
                     rows.Where(g=>g.VersionParentId.HasValue).Select(g=>g.VersionParentId).Distinct().Count()>1 ||
@@ -706,7 +851,7 @@ namespace SmartMetadataMatcher
                     !HasConflictingRepresentations(input,group))
                 .SelectMany(group=>MergeCandidates(group))
                 .Where(g=>CatalogCore.CoversPlatforms(g.PlatformIds,platforms))
-                .Where(g=>!IsDifferentClient(input,g))
+                .Where(g=>!IsIncompatibleReviewLead(input,g))
                 .Select(g=>new {Game=g,Match=CatalogCore.Choose(input,new[]{g})})
                 .Where(x=>x.Match.Game!=null || IsPlausible(input,x.Game,platforms))
                 .OrderByDescending(x=>x.Match.Score).ThenByDescending(x=>x.Match.CanonicalTitleSimilarity)
@@ -732,7 +877,9 @@ namespace SmartMetadataMatcher
             // the local prefix or omitted subtitle cannot prove the identity.
             var context=new CatalogInput {Name=discovered,Platform=input.Platform,
                 TargetPlatformIds=CatalogCore.TargetPlatforms(input)};
-            return ReviewAlternatives(context,candidates).Concat(direct)
+            // The shorter search can discover a record, but it cannot remove
+            // a release qualifier from the original local entry.
+            return ReviewAlternatives(context,ReviewReleaseLeads(input,candidates)).Concat(direct)
                 .GroupBy(g=>g.Id).Select(g=>g.First()).Take(8).ToList();
         }
 
@@ -741,14 +888,38 @@ namespace SmartMetadataMatcher
             var targets=CatalogCore.TargetPlatforms(input);
             return targets.Length>0 && !representations.Any(g=>g!=null && g.Id>0 &&
                 (!KnownPlatforms(g) || CatalogCore.CoversPlatforms(g.PlatformIds,targets)) &&
-                !IsDifferentClient(input,g) &&
+                !IsIncompatibleReviewLead(input,g) &&
                 (IsPlausible(input,g,targets) || CatalogCore.Choose(input,new[]{g}).Game!=null));
+        }
+
+        internal static IEnumerable<CatalogGame> ReviewReleaseLeads(CatalogInput input,IEnumerable<CatalogGame> candidates)
+        {
+            return (candidates??Enumerable.Empty<CatalogGame>()).Where(g=>g!=null && !IsIncompatibleReviewLead(input,g));
+        }
+
+        private static bool IsIncompatibleReviewLead(CatalogInput input,CatalogGame game)
+        {
+            if (IsDifferentClient(input,game)) return true;
+            var title=CatalogCore.QueryTitle(input.Name,input.Platform);
+            var local=Tokens(title);
+            var offered=Tokens(game.Name);
+            if (EqualTokens(local,offered) || HasExactAlias(title,game)) return false;
+            // A genre or franchise match does not turn catalog add-on content into the game.
+            if (game.GameTypeId==1 || game.GameTypeId==2 || game.GameTypeId==7 ||
+                game.GameTypeId==13 || game.GameTypeId==14) return true;
+            // An adjacent ordinal denotes a different installment. Do not treat an
+            // appended year, unrelated subtitle, or an exact provider alias as a sequel.
+            int installment;
+            return StartsWith(offered,local) && IsNumberToken(offered[local.Count]) &&
+                Int32.TryParse(offered[local.Count],NumberStyles.None,CultureInfo.InvariantCulture,out installment) &&
+                installment>=2 && installment<=99;
         }
 
         private static bool IsDifferentClient(CatalogInput input,CatalogGame game)
         {
             var title=CatalogCore.QueryTitle(input.Name,input.Platform);
-            return CatalogCore.HasNonBaseEditionQualifier(title)!=CatalogCore.HasNonBaseEditionQualifier(game.Name);
+            return CatalogCore.HasNonBaseEditionQualifier(title)!=CatalogCore.HasNonBaseEditionQualifier(game.Name) &&
+                !HasExactAlias(title,game);
         }
         internal static string BuildPrefixQuery(string title,string platform)
         {
@@ -865,7 +1036,7 @@ namespace SmartMetadataMatcher
         // Bind the winner's decision-relevant facts, not its writable metadata.
         // A changed or lost fact invalidates reuse; only the full bounded resolver
         // can renew the proof. Rival coverage still expires with the proof clock.
-        internal static string DecisionFacts(CatalogInput input, CatalogGame game)
+        internal static string DecisionFacts(CatalogInput input, CatalogGame game,long collectionId=0,long baseReleaseId=0)
         {
             if (input==null || game==null) return null;
             var platforms=CatalogCore.TargetPlatforms(input);
@@ -904,20 +1075,49 @@ namespace SmartMetadataMatcher
                     writer.Write(years.Count);
                     foreach(var year in years) writer.Write(year);
                 }
+                if (collectionId>0)
+                {
+                    writer.Write(collectionId);
+                    writer.Write(game.BundleIds!=null && game.BundleIds.Contains(collectionId));
+                }
+                if (baseReleaseId>0)
+                {
+                    writer.Write("Platform edition");
+                    writer.Write(baseReleaseId);
+                }
                 writer.Flush();
                 return Convert.ToBase64String(hash.ComputeHash(bytes.ToArray()));
             }
         }
 
-        internal static bool LiveIdentityCompatible(CatalogInput input,CatalogGame candidate,bool allowSteam=true)
+        internal static bool LiveIdentityCompatible(CatalogInput input,CatalogGame candidate,bool allowSteam=true,long collectionId=0,long baseReleaseId=0)
         {
             var platforms=CatalogCore.TargetPlatforms(input);
             if (candidate==null || candidate.Id<=0 || !CatalogCore.CoversPlatforms(candidate.PlatformIds,platforms))
                 return false;
             var requested=CatalogCore.QueryTitle(input.Name,input.Platform);
             if (CatalogCore.HasNonBaseEditionQualifier(requested) || CatalogCore.IsTestingOnly(requested)) return false;
-            if (allowSteam && SteamLinkedTitleCompatible(input,candidate,requested)) return true;
-            int kind=MatchKind(input,candidate);
+            if (SteamProductScope(input,platforms) && candidate.SteamAppIds!=null &&
+                candidate.SteamAppIds.Count>0 && !HasSteamLink(input,candidate)) return false;
+            if (baseReleaseId>0)
+                return collectionId==0 && MatchesLinkedPlatformRelease(requested,candidate,baseReleaseId);
+            int kind;
+            if (collectionId>0)
+            {
+                // Discovery proved the identity of the named collection.
+                // The fresh member record must still name that exact collection ID.
+                var component=CollectionTitle.Match(requested);
+                if (!component.Success || candidate.Id==collectionId || candidate.BundleIds==null ||
+                    !candidate.BundleIds.Contains(collectionId)) return false;
+                requested=component.Groups["member"].Value;
+                if (!String.Equals(candidate.Name,requested,StringComparison.OrdinalIgnoreCase)) return false;
+                kind=3;
+            }
+            else
+            {
+                if (allowSteam && SteamLinkedTitleCompatible(input,candidate,requested)) return true;
+                kind=MatchKind(input,candidate);
+            }
             if (kind==0 || !IsPlayable(candidate,kind,requested) ||
                 HasConflictingQualifier(requested,candidate.Name,kind)) return false;
             if (input.LocalReleaseYear<1970) return true;
@@ -930,6 +1130,11 @@ namespace SmartMetadataMatcher
                 (kind==3 && candidate.FirstReleaseYear==input.LocalReleaseYear);
         }
 
+        private static bool SteamProductScope(CatalogInput input,long[] platforms)
+        {
+            return input.SteamAppId>0 && platforms.Length==1 && platforms[0]==6;
+        }
+
         private static bool HasSteamLink(CatalogInput input,CatalogGame game)
         {
             return input.SteamAppId>0 && game.SteamAppIds!=null && game.SteamAppIds.Contains(input.SteamAppId);
@@ -938,7 +1143,7 @@ namespace SmartMetadataMatcher
         private static bool SteamLinkedTitleCompatible(CatalogInput input,CatalogGame game,string title)
         {
             var platforms=CatalogCore.TargetPlatforms(input);
-            if (platforms.Length!=1 || platforms[0]!=6 || !CatalogCore.CoversPlatforms(game.PlatformIds,platforms) ||
+            if (!SteamProductScope(input,platforms) || !CatalogCore.CoversPlatforms(game.PlatformIds,platforms) ||
                 !HasSteamLink(input,game)) return false;
             if (MatchKind(input,game)==3) return IsPlayable(game,3,title);
             // The uniquely linked Steam product corroborates a provider alias of

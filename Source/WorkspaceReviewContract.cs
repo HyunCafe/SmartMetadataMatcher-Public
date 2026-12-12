@@ -145,11 +145,23 @@ namespace SmartMetadataMatcher
                 expected.CatalogTitle,expected.CacheTimestamp);
         }
 
+        internal long CollectionId(Guid gameId)
+        {
+            var proof=entries.Single(x=>x.GameId==gameId).Proof;
+            return proof==null ? 0 : proof.CollectionId;
+        }
+
+        internal long BaseReleaseId(Guid gameId)
+        {
+            var proof=entries.Single(x=>x.GameId==gameId).Proof;
+            return proof==null ? 0 : proof.BaseReleaseId;
+        }
+
         internal bool MatchesProviderFacts(CatalogInput current,CatalogGame exact)
         {
             var expected=entries.Single(x=>x.GameId==current.Id);
             return expected.Proof!=null && !String.IsNullOrEmpty(expected.Proof.ProviderFacts) &&
-                expected.Proof.ProviderFacts==CatalogSmartResolver.DecisionFacts(current,exact);
+                expected.Proof.ProviderFacts==CatalogSmartResolver.DecisionFacts(current,exact,expected.Proof.CollectionId,expected.Proof.BaseReleaseId);
         }
 
         internal void EnsureSaved(CatalogScanCache cache,CatalogInput current)
@@ -158,7 +170,8 @@ namespace SmartMetadataMatcher
             CatalogScanRecord record;
             if (!cache.TryGet(current,DateTime.UtcNow,out record) || record.IdentityConflict!=null ||
                 record.ScannedUtc != expected.CacheTimestamp || record.Candidate != expected.CatalogTitle ||
-                (expected.Proof!=null && record.ProviderFacts!=expected.Proof.ProviderFacts) ||
+                (expected.Proof!=null && (record.ProviderFacts!=expected.Proof.ProviderFacts ||
+                    record.CollectionId!=expected.Proof.CollectionId || record.BaseReleaseId!=expected.Proof.BaseReleaseId)) ||
                 record.CatalogId != expected.IgdbId.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 throw new InvalidOperationException("Saved identity changed during this operation.");
         }

@@ -60,6 +60,14 @@ internal static class WorkspaceReviewMatrixTests
         Check(WorkspaceReviewMatrix.NextInstruction(false,false,false,false,0,0,0,41,false,false,true).Contains("finish for now"), "no-change confirmation with unresolved games offers a clear exit");
         Check(WorkspaceReviewMatrix.NextInstruction(false,false,false,false,0,0,0,0,false,false,false).Contains("Review complete"), "finished review does not request another import");
         Check(WorkspaceReviewMatrix.NextInstruction(false,false,false,false,0,0,0,41,true,false,true).Contains("Unconfirmed choices are not saved"), "hidden pending choices remain discoverable");
+        Check(WorkspaceReviewMatrix.RowAction(true,false,false,0)==WorkspaceReviewAction.Search &&
+            WorkspaceReviewMatrix.RowAction(true,false,false,1)==WorkspaceReviewAction.ConfirmSingle &&
+            WorkspaceReviewMatrix.RowAction(true,false,false,2)==WorkspaceReviewAction.Choose,
+            "decision controls reflect zero, one or multiple candidates");
+        Check(WorkspaceReviewMatrix.RowAction(false,true,true,1)==WorkspaceReviewAction.Check &&
+            WorkspaceReviewMatrix.RowAction(false,true,false,0)==WorkspaceReviewAction.Check &&
+            WorkspaceReviewMatrix.RowAction(false,false,false,1)==WorkspaceReviewAction.None,
+            "incomplete checks can be investigated and finished rows cannot confirm a match");
         Check(WorkspaceReviewMatrix.NextInstruction(true,false,false,false,10,0,0,51,true,true,true).Contains("Working"), "busy operation overrides the next action");
         var exact = Record();
         var missing = CatalogEnrichmentNeeds.AllMask & ~(1 | 8 | 64);

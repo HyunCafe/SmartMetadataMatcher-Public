@@ -1,6 +1,6 @@
 # Contributing
 
-Use this public repository for issues and focused contributions. Development is integrated privately and reviewed snapshots are published here; current public source is v0.5.115. Start with a small issue or focused pull request; matching fixes should improve a general rule, not add a per-game exception.
+Open an issue or a focused pull request in this repository. For matching fixes, include a reproducible example and a counterexample that tests the general rule. See [the current source version](extension.yaml) and [build status](RELEASE_READINESS.md).
 
 For a map of components, data flow and trust boundaries, see [Architecture and safety boundaries](Docs/ARCHITECTURE.md). Current release acceptance is tracked in [Release readiness](RELEASE_READINESS.md); historical decisions are recorded in [DECISIONS.md](DECISIONS.md).
 

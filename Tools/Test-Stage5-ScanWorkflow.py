@@ -47,10 +47,10 @@ def check(root):
             'if (!table.Items.Contains(row)) search.Clear();' in auto and
             'row.Action == ResultAction.None && current.ContainsKey(row.GameId)' in auto,
 
-        'provider facts are bound when a strict discovery proof is created': 'record.ProviderFacts=CatalogSmartResolver.DecisionFacts(input,game)' in lookup and 'CatalogId,Candidate,ScannedUtc,ProviderFacts' in cache,
+        'provider facts are bound when a strict discovery proof is created': 'record.ProviderFacts=CatalogSmartResolver.DecisionFacts(input,game,match.CollectionId,match.BaseReleaseId)' in lookup and 'CatalogId,Candidate,ScannedUtc,ProviderFacts' in cache,
         'changed facts route to existing bounded rediscovery before field comparison': 0 <= worker.find('!item.Saved.MatchesProviderFacts(input,exact)') < worker.find('WorkspaceRefreshPolicy.InvalidateMachineProof(input,item.Saved)') < worker.find('pending.Enqueue(item);',worker.index('WorkspaceRefreshPolicy.InvalidateMachineProof(input,item.Saved)')) < worker.find('WorkspaceLiveComparison.Build(input,exact,id,exact.Name)'),
         'prior policy negative availability cannot suppress machine requalification': 'saved.HasCurrentPolicyBinding()' in worker and 'cached.HasCurrentPolicyBinding()' in ui,
-        'reviewed strict route checks exact decision facts and fresh winner': 'if (reusedProof && !review.MatchesProviderFacts(approvedIdentity,exact)) reusedProof=false;' in importer and 'CatalogSmartResolver.DecisionFacts(approvedIdentity,resolved.Game)!=' in importer,
+        'reviewed strict route checks exact decision facts and fresh winner': 'if (reusedProof && !review.MatchesProviderFacts(approvedIdentity,exact)) reusedProof=false;' in importer and 'CatalogSmartResolver.DecisionFacts(approvedIdentity,resolved.Game,resolved.CollectionId,resolved.BaseReleaseId)!=' in importer,
 
         'confirmation uses the shared exact platform gate': 'WorkspaceIdentityRules.MatchesExact(live,id,expectedTitle,exact)' in confirmation and '!CatalogCore.CoversPlatforms(exact.PlatformIds,platforms)' in identity,
         'correction validates before discarding previous choice': 'confirmChoice &&' in choice and choice.index('WorkspaceIdentityRules.MatchesExact') < choice.index('cache.SaveBatch') < choice.index('confirmations.Confirm') < choice.index('confirmations.Forget'),
@@ -71,7 +71,7 @@ def check(root):
         'both modes share current selection': 'var pending=PendingScope(requestedScope);' in scan and 'return ScopedIds(items.Where(x=>x.Group==WorkspaceTaskGroup.CheckNeeded || (x.CanAutoScan && x.CanReplanChoice))' in scan and 'case WorkspaceScanScope.MarkedGames: selected=marked; break;' in read('WorkspaceScanSelection.cs') and 'case WorkspaceScanScope.CurrentView: selected=shown; break;' in read('WorkspaceScanSelection.cs'),
         'results stay in workspace with explicit readable selection': 'scanResultView.Child=root;' in auto and 'workspaceColumns.Visibility=Visibility.Collapsed;' in auto and 'list.ItemContainerStyle=ResultRowStyle();' in auto and 'rowText.SetValue(TextBlock.ForegroundProperty,Text);' in auto and 'Next steps (' in auto and 'All outcomes (' in auto and 'Back to library' in auto,
         'no new scans with hidden scope': 'bool idle=!BusyForNavigation() && !ShowingScanResults;' in scan and 'bool selectedReady=idle && selectedCount>0 && selectedCount<=limit;' in scan and 'if (BusyForNavigation() || (ShowingScanResults && !retryId.HasValue)) return;' in auto,
-        'technical checks optional and draft auto-checks': 'Header="Customize metadata"' in ui and 'CheckLiveFieldAvailability(()=>{' in ui and 'LiveFieldPreviewMatches(focused)) EditFocusedDraft();' in ui,
+        'technical checks optional and draft auto-checks': 'nextBody.Children.Add(editDraftButton);' in ui and 'Header="Field comparison"' in ui and 'CheckLiveFieldAvailability(()=>{' in ui and 'LiveFieldPreviewMatches(focused)) EditFocusedDraft();' in ui,
         'global scope disclosed': 'entire eligible library, regardless of filters' in scan and 'It checks compatible alternatives when a saved match conflicts.' in auto,
          'direct scan actions share optional review mode': 'StartSelectedWorkflow(WorkspaceScanScope.SelectedGames), true' in ui and 'Content="Review first"' in ui and 'reviewMarksButton' not in ui+scan and 'scanAllPendingButton' not in ui+scan and 'if (!ReviewBeforeApplying) {StartAutomaticScan(null,requestedScope);return;}' in scan,
         'manual review captures scope without widening': 'var handoff=new WorkspaceReviewHandoff(selected);' in scan and 'StartDirectScan(pending, ()=>OpenScopedReview(handoff),requestedScope);' in scan and 'OpenWorkspaceReview(handoff,reviewDiscoveryLeads,Guid.Empty)' in scan and 'scope.Filter(items,x=>x.GameId)' in board and 'selected.Any(id=>!pending.Contains(id))' in scan,
@@ -108,7 +108,7 @@ def check(root):
         'selection updates counts and no hidden scope switch': 'if (!restoringSelection) UpdateScanControls();' in ui and 'scanScope' not in ui+scan+auto and 'bool visibleReady=idle && visibleCount>0 && visibleCount<=limit;' in scan,
         'default footer hides saved selection controls until needed': 'markedScanButton.Visibility=markedIds.Count>0 ? Visibility.Visible : Visibility.Collapsed;' in scan and 'savedSelectionColumn.Visibility = Visibility.Collapsed;' in ui and 'markControls.Children.Add(automaticResultButton);' in ui,
         'no permanent bulk menu; triage remains selected and guarded': 'ActionButton("Bulk actions"' not in ui and 'ignoreSelected.Click+=(sender,args)=>SetHighlightedIgnored(true);' in ui and 'restoreSelected.Click+=(sender,args)=>SetHighlightedIgnored(false);' in ui and 'selected.Any(x => ignore ?' in ui and 'WorkspaceIgnoreDecision.SetMany(dataPath,' in ui,
-        'resolved scan marks retired without scope widening': 'markedIds.ExceptWith(result.NoChangeDetails.Select(x=>x.Key))' in auto and 'markedIds.ExceptWith(result.UpdatedEntries.Where(x=>!omitted.Contains(x.GameId))' in auto and 'var omitted=new HashSet<Guid>(result.ArtworkWarnings.Select(x=>x.Key))' in auto,
+        'resolved scan marks retired without scope widening': 'markedIds.ExceptWith(result.NoChangeDetails.Select(x=>x.Key))' in auto and 'markedIds.ExceptWith(result.UpdatedEntries.Where(x=>!omitted.Contains(x.GameId))' in auto and 'var omitted=new HashSet<Guid>(result.FieldWarnings.Select(x=>x.Key))' in auto,
         'review result diagnostics disclosed on demand': 'ReviewEvidence[input.Id]=match.Reason;' in worker and 'result.IdentityAlternatives[input.Id]=match.ReviewLeads;' in worker and 'Header="Check details"' in auto and 'evidencePanel.IsExpanded=false' in auto,
         'catalog absence needs completed evidence and is not a decision or write':
             'HasRecentNoCompatibleMatch' in cache and 'match.NoCompatibleMatch' in lookup and
@@ -148,9 +148,16 @@ def check(root):
             batch_choices.index('BindWorkspaceFields(game,ReviewLibraryGame(game.Id)') and
             'WorkspaceNativeConfirmedBatch.Execute(' not in batch_choices and 'StartNativeConfirmedBatch(' not in batch_choices,
         'recommendation dropdown retains implicit theme and visible lead':
-            'picker.SetBinding(UIElement.VisibilityProperty,new Binding("CanChoose") {Converter=new BooleanToVisibilityConverter()})' in matrix and
+            'picker.SetBinding(UIElement.VisibilityProperty,new Binding("HasChoicePicker") {Converter=new BooleanToVisibilityConverter()})' in matrix and
             'var pickerStyle=new Style(typeof(ComboBox))' not in matrix and 'new Binding("EvidenceLabel")' in matrix and
-            'ReviewText("LeadDetail",11,Muted)' in matrix and 'Value=null' in matrix and 'choiceCell.AppendChild(lead)' in matrix,
+            'ReviewText("LeadDetail",11,Muted)' in matrix and 'new Condition(new Binding("PendingChoice"),null)' in matrix and 'choiceCell.AppendChild(lead)' in matrix,
+        'row actions use the exact review workflow or open search and retry':
+            'new RoutedEventHandler(ActivateReviewRow)' in matrix and
+            'ChooseWorkspaceMatch(game,ReviewLibraryGame(game.Id),game.Choices[0].Record)' in matrix and
+            'case WorkspaceReviewAction.Search:' in matrix and 'case WorkspaceReviewAction.Check:' in matrix and
+            'ShowReviewInspector(game);' in matrix and
+            'return game.ManualSearchLeads ? game.Leads : CatalogSmartResolver.ReviewReleaseLeads' in board and
+            'game.VerifiedLeadId=CatalogCore.CanAutoPlan(match) ? match.Game.Id : 0;' in board,
         'find and suggest reuses explicit choices and targets incomplete discovery':
             'games.Where(g=>g.PendingChoice==null && CanDiscoverReviewChoice(g)' in board and
             '(!g.CanChoose || g.DiscoveryIncomplete)' in board and  'FindReviewChoices(discover,games)' in board and
@@ -183,8 +190,15 @@ def check(root):
             'else if (result.ProcessedGameIds.Contains(game.Id))' in board and
             'with artwork unavailable' in board and 'not attempted' in board,
         'automatic artwork omissions offer inspection of the affected game':
-            'result.ArtworkWarnings.Select(row=>new ResultRow {' in auto and
-            'Action=current.ContainsKey(row.Key) ? ResultAction.InspectGame : ResultAction.None' in auto,
+            'warnings=result.FieldWarnings.ToDictionary(row=>row.Key,row=>row.Value)' in auto and
+            'bool partial=warnings.TryGetValue(entry.GameId,out warning)' in auto and
+            'Action=partial && current.ContainsKey(entry.GameId) ? ResultAction.InspectGame : ResultAction.None' in auto,
+        'partial update keeps one outcome with its field warnings':
+            '.Concat(result.FieldWarnings' not in auto and
+            'ChangedFields(entry)+(partial ? ". "+warning : "")' in auto and
+            'CatalogEnrichmentNeeds.Describe(comparison.IncompleteMask)' in worker and
+            'if (outcome.HasOmissions) warnings.Add(' in worker and
+            'result.FieldWarnings.Add(new KeyValuePair<Guid,string>(input.Id,String.Join(" ",warnings)))' in worker,
         'named authorization still required': 'if (dialog.ShowDialog()!=true || backup.IsChecked!=true) return;' in auto and 'AutomaticScanOperation.Authorize(scope,true,backup.IsChecked==true)' in auto,
     }
     for label, passed in checks.items():

@@ -59,90 +59,155 @@ namespace SmartMetadataMatcher
         private void ShowIgdbSettings()
         {
             if (scanning) return;
+            ShowConnectionDialog(WorkspaceCatalogLookup.TestConnection);
+        }
+
+        // A test never starts discovery. Only a verified, unchanged pair can replace saved settings.
+        private void ShowConnectionDialog(Func<string,string,CancellationToken,IgdbConnectionResult> check)
+        {
+            if (BusyForNavigation()) return;
             CatalogCredentialData stored;
-            try {stored = new CatalogCredentialStore(dataPath).Load();}
-            catch (Exception ex)
+            bool unreadable=false;
+            try {stored = new CatalogCredentialStore(dataPath).Load() ?? new CatalogCredentialData();}
+            catch (Exception)
             {
-                api.Dialogs.ShowErrorMessage("Stored credentials could not be read: " + ex.Message,
-                    "IGDB settings unavailable");
-                return;
+                stored=new CatalogCredentialData();
+                unreadable=true;
             }
-            var dialog = api.Dialogs.CreateWindow(new WindowCreationOptions {ShowMinimizeButton = false});
-            dialog.Title = "IGDB / Twitch settings — Design C";
-            dialog.Width = 650; dialog.Height = 435;
-            dialog.MinWidth = 490; dialog.MinHeight = 380;
-            dialog.Owner = window; dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            dialog.Background = Background;
-            var root = new DockPanel {Margin = new Thickness(18)};
-            var form = new StackPanel(); root.Children.Add(form);
-            form.Children.Add(Label("Use a Twitch Developer application's Client ID and Client Secret " +
-                "for IGDB access. Stored values are encrypted for your Windows account.", 13, Muted));
-            var idCaption = Label("Twitch Developer Client ID", 12, Text);
-            idCaption.Margin = new Thickness(0, 14, 0, 5); form.Children.Add(idCaption);
-            var clientId = new TextBox {Text = stored.ClientId ?? "", Height = ToolbarHeight,
-                Background = Panel, Foreground = Text, BorderBrush = Stroke, FontSize = 13,
-                VerticalContentAlignment = VerticalAlignment.Center};
-            form.Children.Add(clientId);
-            System.Windows.Automation.AutomationProperties.SetName(clientId,"Twitch Client ID");
-            var secretCaption = Label("Client Secret", 12, Text);
-            secretCaption.Margin = new Thickness(0, 13, 0, 5); form.Children.Add(secretCaption);
-            var clientSecret = new PasswordBox {Password = stored.ClientSecret ?? "", Height = ToolbarHeight,
-                Background = Panel, Foreground = Text, BorderBrush = Stroke, FontSize = 13};
-            form.Children.Add(clientSecret);
-            System.Windows.Automation.AutomationProperties.SetName(clientSecret,"Twitch Client Secret");
-            var testState = Label("Not tested in this session.", 12, Muted);
-            testState.Margin = new Thickness(0, 13, 0, 0); form.Children.Add(testState);
-            var footer = new WrapPanel {HorizontalAlignment = HorizontalAlignment.Right,
-                Margin = new Thickness(0, 15, 0, 0)};
-            DockPanel.SetDock(footer, Dock.Bottom); root.Children.Insert(0, footer);
-            var testToken = new CancellationTokenSource();
-            dialog.Closed += (sender, args) => testToken.Cancel();
-            Button test = null, save = null;
-            bool testPassed = false;
-            clientId.TextChanged += (sender, args) => {testPassed = false; testState.Text = "Not tested with these credentials.";};
-            clientSecret.PasswordChanged += (sender, args) => {testPassed = false; testState.Text = "Not tested with these credentials.";};
-            test = ActionButton("Test connection", "\uE774", () => {
-                if (String.IsNullOrWhiteSpace(clientId.Text) || String.IsNullOrWhiteSpace(clientSecret.Password))
-                {testState.Text = "Enter both credentials first.";return;}
-                var id = clientId.Text; var secret = clientSecret.Password;
-                testPassed = false;
-                clientId.IsEnabled = false; clientSecret.IsEnabled = false;
-                test.IsEnabled = false; save.IsEnabled = false;
-                testState.Text = "Checking Twitch authentication and IGDB read access...";
-                Task.Run(() => {
-                    IgdbConnectionResult result = null;
-                    try {result = WorkspaceCatalogLookup.TestConnection(id, secret, testToken.Token);}
-                    catch (OperationCanceledException) { }
-                    catch (Exception) {result = IgdbConnectionResult.BadResponse();}
-                    dialog.Dispatcher.BeginInvoke(new Action(() => {
-                        if (!dialog.IsVisible) return;
-                        testPassed = result != null && result.Connected;
-                        testState.Text = result == null ? "Connection test canceled." : result.Message;
-                        testState.Foreground = testPassed ? Good : Warning;
-                        clientId.IsEnabled = true; clientSecret.IsEnabled = true;
-                        test.IsEnabled = true; save.IsEnabled = true;
-                    }));
-                });
-            });
-            footer.Children.Add(test);
-            save = ActionButton("Save credentials", "\uE74E", () => {
-                if (String.IsNullOrWhiteSpace(clientId.Text) || String.IsNullOrWhiteSpace(clientSecret.Password))
-                {testState.Text = "Both credentials are required.";return;}
+            var dialog=api.Dialogs.CreateWindow(new WindowCreationOptions {ShowMinimizeButton=false});
+            dialog.Title="Connect to IGDB";
+            FitWindow(dialog,640,540,440,340);
+            dialog.Owner=window;
+            dialog.WindowStartupLocation=WindowStartupLocation.CenterOwner;
+            dialog.Background=Background;
+            var root=new DockPanel {Margin=new Thickness(18)};
+            var footer=new StackPanel {Margin=new Thickness(0,10,0,0)};
+            DockPanel.SetDock(footer,Dock.Bottom);
+            root.Children.Add(footer);
+            var form=new StackPanel();
+            root.Children.Add(new ScrollViewer {Content=form,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
+            var heading=Label("Connect to the Internet Game Database",18,Text);
+            heading.FontWeight=FontWeights.SemiBold;
+            form.Children.Add(heading);
+            var intro=Label("IGDB supplies game details and artwork. Use your own Twitch developer app. "+
+                "You only need to set this up once on this Windows account.",13,Muted);
+            intro.Margin=new Thickness(0,5,0,10);
+            form.Children.Add(intro);
+            var guide=new StackPanel {Margin=new Thickness(12,7,6,6)};
+            guide.Children.Add(Label("1. Sign in to Twitch with two-factor authentication. Register a new application.\n"+
+                "2. Give it a unique name, add http://localhost as the redirect URL and choose Confidential.\n"+
+                "3. Open Manage, copy the Client ID and use New Secret. A new secret invalidates the previous one.",13,Text));
+            var portal=ActionButton("Open Twitch developer console", "\uE8A7", ()=>{
                 try
                 {
-                    new CatalogCredentialStore(dataPath).Save(clientId.Text, clientSecret.Password);
-                    scanStatus.Text = testPassed ? "IGDB settings saved; connection verified." :
-                        "IGDB settings saved securely (not tested).";
-                    dialog.DialogResult = true;
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                        "https://dev.twitch.tv/console/apps") {UseShellExecute=true});
                 }
-                catch (Exception ex)
-                {api.Dialogs.ShowErrorMessage("Could not save encrypted settings: " + ex.Message,
-                    "IGDB settings");}
-            }, true);
-            footer.Children.Add(save);
-            footer.Children.Add(ActionButton("Cancel", "\uE8BB", () => dialog.DialogResult = false));
-            dialog.Content = root;
-            if (dialog.ShowDialog()==true) SafeReload();
+                catch (Exception)
+                {
+                    api.Dialogs.ShowMessage("Open https://dev.twitch.tv/console/apps in your browser.","Twitch developer console");
+                }
+            });
+            portal.Margin=new Thickness(0,8,0,0);
+            portal.HorizontalAlignment=HorizontalAlignment.Left;
+            guide.Children.Add(portal);
+            form.Children.Add(new Expander {Header="Where do I get these details?",Content=guide,
+                Foreground=Text,Background=Panel,IsExpanded=String.IsNullOrWhiteSpace(stored.ClientSecret)});
+            var idCaption=Label("Client ID",13,Text);
+            idCaption.Margin=new Thickness(0,12,0,4);
+            form.Children.Add(idCaption);
+            var clientId=new TextBox {Text=stored.ClientId ?? "",Height=ToolbarHeight,
+                Background=Panel,Foreground=Text,BorderBrush=Stroke,FontSize=13,
+                VerticalContentAlignment=VerticalAlignment.Center};
+            form.Children.Add(clientId);
+            System.Windows.Automation.AutomationProperties.SetName(clientId,"Twitch Client ID");
+            var secretCaption=Label("Client Secret",13,Text);
+            secretCaption.Margin=new Thickness(0,10,0,4);
+            form.Children.Add(secretCaption);
+            var clientSecret=new PasswordBox {Password=stored.ClientSecret ?? "",Height=ToolbarHeight,
+                Background=Panel,Foreground=Text,BorderBrush=Stroke,FontSize=13,
+                VerticalContentAlignment=VerticalAlignment.Center};
+            form.Children.Add(clientSecret);
+            System.Windows.Automation.AutomationProperties.SetName(clientSecret,"Twitch Client Secret");
+            var privacy=Label("Use the app secret, never your Twitch password. Verified details are encrypted for this Windows account.",12,Muted);
+            privacy.Margin=new Thickness(0,6,0,0);
+            form.Children.Add(privacy);
+            var testState=Label(unreadable ? "Saved details could not be read. Reconnect to replace them." :
+                "Connecting checks access only. You choose which games to scan next.",13,unreadable ? Warning : Muted);
+            footer.Children.Add(testState);
+            var buttons=new WrapPanel {HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,10,0,0)};
+            footer.Children.Add(buttons);
+            var cancel=ActionButton("Close","\uE8BB",()=>dialog.DialogResult=false);
+            cancel.IsCancel=true;
+            buttons.Children.Add(cancel);
+            var testToken=new CancellationTokenSource();
+            var token=testToken.Token;
+            dialog.Closed+=(sender,args)=>testToken.Cancel();
+            bool testing=false;
+            Func<bool> unchanged=()=>!unreadable && !String.IsNullOrWhiteSpace(stored.ClientSecret) &&
+                clientId.Text==stored.ClientId && clientSecret.Password==stored.ClientSecret;
+            Button connect=null;
+            Action refresh=()=>{
+                bool ready=!String.IsNullOrWhiteSpace(clientId.Text) && !String.IsNullOrWhiteSpace(clientSecret.Password);
+                SetReviewAction(connect,"\uE774",testing ? "Checking access..." :
+                    unchanged() ? "Test connection" : "Connect and save",ready && !testing,true);
+            };
+            connect=ActionButton("Connect and save","\uE774",()=>{
+                if (testing || String.IsNullOrWhiteSpace(clientId.Text) || String.IsNullOrWhiteSpace(clientSecret.Password)) return;
+                var id=clientId.Text.Trim();
+                var secret=clientSecret.Password.Trim();
+                bool testOnly=unchanged();
+                testing=true;
+                clientId.IsEnabled=clientSecret.IsEnabled=false;
+                testState.Text="Checking Twitch and IGDB access...";
+                SetReviewAction(cancel,"\uE8BB","Cancel",true,false);
+                testState.Foreground=Muted;
+                refresh();
+                Task.Run(() => {
+                    IgdbConnectionResult result;
+                    try {result=check(id,secret,token);}
+                    catch (OperationCanceledException) {if (token.IsCancellationRequested) return; result=IgdbConnectionResult.Timeout();}
+                    catch (Exception) {result=IgdbConnectionResult.BadResponse();}
+                    dialog.Dispatcher.BeginInvoke(new Action(()=>{
+                        if (!dialog.IsVisible || token.IsCancellationRequested) return;
+                        testing=false;
+                        SetReviewAction(cancel,"\uE8BB","Close",true,false);
+                        clientId.IsEnabled=clientSecret.IsEnabled=true;
+                        refresh();
+                        if (id!=clientId.Text.Trim() || secret!=clientSecret.Password.Trim()) return;
+                        if (result==null) result=IgdbConnectionResult.BadResponse();
+                        testState.Text=result.Message;
+                        testState.Foreground=result.Connected ? Good : Warning;
+                        if (!result.Connected || testOnly) return;
+                        try {new CatalogCredentialStore(dataPath).Save(clientId.Text, clientSecret.Password);}
+                        catch (Exception)
+                        {
+                            testState.Text="Connected, but Windows could not save the details. Check access to the extension data folder and retry.";
+                            testState.Foreground=Warning;
+                            return;
+                        }
+                        dialog.DialogResult=true;
+                    }));
+                });
+            },true);
+            buttons.Children.Add(connect);
+            connect.IsDefault=true;
+            Action edited=()=>{
+                testState.Foreground=Muted;
+                testState.Text="Connecting checks access only. You choose which games to scan next.";
+                refresh();
+            };
+            clientId.TextChanged+=(sender,args)=>edited();
+            clientSecret.PasswordChanged+=(sender,args)=>edited();
+            refresh();
+            dialog.Content=root;
+            dialog.Loaded+=(sender,args)=>{if (!unchanged()) clientId.Focus();};
+            if (dialog.ShowDialog()==true)
+            {
+                SafeReload();
+                scanStatus.Text="IGDB connection verified and saved.";
+            }
         }
 
         private List<Guid> ScopedIds(IEnumerable<LibraryWorkspaceItem> eligible, WorkspaceScanScope requestedScope)
@@ -177,6 +242,8 @@ namespace SmartMetadataMatcher
 
         private int ScanCount(WorkspaceScanScope requestedScope)
         {
+            if (requestedScope==WorkspaceScanScope.MarkedGames && markedIds.Count==0) return 0;
+            if (requestedScope==WorkspaceScanScope.SelectedGames && (table==null || table.SelectedItems.Count==0)) return 0;
             return ReviewBeforeApplying ? ReviewScope(requestedScope).Count : AutomaticScope(requestedScope).Count;
         }
         private string ScanActionLabel(WorkspaceScanScope requestedScope, int count)
@@ -191,6 +258,8 @@ namespace SmartMetadataMatcher
         private void StartSelectedWorkflow(WorkspaceScanScope requestedScope)
         {
             if (BusyForNavigation() || ShowingScanResults) return;
+            if (!ReviewBeforeApplying && recoveryBlocked) {ShowWorkspaceRecoveryStatus();return;}
+            if (needsSetup) {ShowIgdbSettings();return;}
             if (!ReviewBeforeApplying) {StartAutomaticScan(null,requestedScope);return;}
             reviewDiscoveryLeads.Clear();
             var selected=ReviewScope(requestedScope);
@@ -209,6 +278,43 @@ namespace SmartMetadataMatcher
             OpenWorkspaceReview(handoff,reviewDiscoveryLeads,Guid.Empty);
         }
 
+        // Selection only. Use the grid's current filtered and sorted order, then
+        // let the usual named-scope authorization revalidate the highlighted IDs.
+        private void ShowBatchChoices()
+        {
+            if (BusyForNavigation() || ShowingScanResults) return;
+            int limit=WorkspaceReviewHandoff.MaximumSelectedGames;
+            var shown=table.Items.OfType<LibraryWorkspaceItem>()
+                .Where(x=>x.CanAutoScan && x.MissingMask!=0).ToList();
+            if (shown.Count<=limit) return;
+            var menu=new ContextMenu {PlacementTarget=batchButton};
+            for (int start=0;start<shown.Count;start+=limit)
+            {
+                var page=shown.GetRange(start,Math.Min(limit,shown.Count-start));
+                var option=new MenuItem {Header="Games "+(start+1)+"–"+(start+page.Count)+" of "+shown.Count,
+                    ToolTip=page.First().Title+" … "+page.Last().Title};
+                option.Click+=(sender,args)=>{
+                    if (BusyForNavigation() || ShowingScanResults) return;
+                    var available=new HashSet<LibraryWorkspaceItem>(table.Items.OfType<LibraryWorkspaceItem>());
+                    if (page.Any(x=>!available.Contains(x) || !x.CanAutoScan || x.MissingMask==0))
+                    {scanStatus.Text="The list changed. Choose a batch again.";return;}
+                    restoringSelection=true;
+                    try
+                    {
+                        table.SelectedItems.Clear();
+                        foreach (var row in page) table.SelectedItems.Add(row);
+                        table.ScrollIntoView(page[0]);
+                    }
+                    finally {restoringSelection=false;UpdateScanControls();}
+                };
+                menu.Items.Add(option);
+            }
+            menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            menu.Closed+=(sender,args)=>{if (batchButton.ContextMenu==menu) batchButton.ContextMenu=null;};
+            batchButton.ContextMenu=menu;
+            menu.IsOpen=true;
+        }
+
         private void UpdateScanControls()
         {
             if (automaticScanButton == null) return;
@@ -224,12 +330,28 @@ namespace SmartMetadataMatcher
                 markControls.IsEnabled=idle;
             }
             int limit=WorkspaceReviewHandoff.MaximumSelectedGames;
+            if (noticeAction!=null) noticeAction.IsEnabled=!BusyForNavigation();
+            bool mayRun=!recoveryBlocked || ReviewBeforeApplying;
+            bool readyToScan=!needsSetup && mayRun;
+            bool hasHighlight=table!=null && table.SelectedItems.Count>0;
             bool selectedReady=idle && selectedCount>0 && selectedCount<=limit;
             bool visibleReady=idle && visibleCount>0 && visibleCount<=limit;
-            SetReviewAction(automaticScanButton,"\uE8FB",ScanActionLabel(WorkspaceScanScope.SelectedGames,selectedCount),selectedReady,selectedReady);
-            SetReviewAction(visibleScanButton,"\uE721",ScanActionLabel(WorkspaceScanScope.CurrentView,visibleCount),visibleReady,!selectedReady);
-            SetReviewAction(markedScanButton,"\uE721",ScanActionLabel(WorkspaceScanScope.MarkedGames,savedCount),idle && savedCount>0 && savedCount<=limit,false);
+            // Keep the selected and shown scopes distinct. A first-run scan click
+            // opens setup only and a recovery block still allows read-only review.
+            SetReviewAction(automaticScanButton,"\uE8FB",ScanActionLabel(WorkspaceScanScope.SelectedGames,selectedCount),
+                selectedReady && mayRun,selectedReady && readyToScan);
+            SetReviewAction(visibleScanButton,"\uE721",ScanActionLabel(WorkspaceScanScope.CurrentView,visibleCount),
+                visibleReady && mayRun,!hasHighlight && readyToScan);
+            SetReviewAction(markedScanButton,"\uE721",ScanActionLabel(WorkspaceScanScope.MarkedGames,savedCount),
+                idle && mayRun && savedCount>0 && savedCount<=limit,false);
             markedScanButton.Visibility=markedIds.Count>0 ? Visibility.Visible : Visibility.Collapsed;
+            automaticScanButton.Visibility=hasHighlight ? Visibility.Visible : Visibility.Collapsed;
+            visibleScanButton.Visibility=visibleCount>limit || (selectedReady && selectedCount==visibleCount) ?
+                Visibility.Collapsed : Visibility.Visible;
+            batchButton.Visibility=visibleCount>limit ? Visibility.Visible : Visibility.Collapsed;
+            if (visibleCount>limit)
+                SetReviewAction(batchButton,"\uE8FD","Select a batch...",idle,!selectedReady && readyToScan);
+            batchButton.ToolTip="Highlight up to "+limit.ToString("N0")+" eligible games in the order shown. No scan starts.";
             automaticScanButton.ToolTip="Process only the highlighted eligible games. Never expands to all shown.";
             visibleScanButton.ToolTip="Process all eligible games in this filtered view, regardless of highlighting.";
             markedScanButton.ToolTip="Process only the saved selection, including games outside this view.";
@@ -239,11 +361,26 @@ namespace SmartMetadataMatcher
                 automaticResultButton.Visibility=lastAutomaticResult==null ? Visibility.Collapsed : Visibility.Visible;
                 automaticResultButton.IsEnabled=idle;
             }
-            if (scopeSummary!=null) scopeSummary.Text=ShowingScanResults ? "Retrying the selected game." :
-                (ReviewBeforeApplying ? "Review first: no metadata changes until you approve." : "Scan & apply: fills missing fields after authorization.")+
-                " Ctrl/Shift-click to select games."+
-                (selectedCount>limit || visibleCount>limit || savedCount>limit ? " Select or filter to 1,000 eligible games or fewer." : "")+
-                (selectedCount==0 && visibleCount==0 && savedCount==0 ? " No eligible games here." : "");
+            if (scopeSummary!=null)
+            {
+                int picked=table==null ? 0 : table.SelectedItems.Count;
+                int displayed=table==null ? 0 : table.Items.Count;
+                bool tooMany=selectedCount>limit || savedCount>limit || visibleCount>limit;
+                string guidance=ShowingScanResults ? "Retrying the selected game." :
+                    recoveryBlocked ? "Only review is available until recovery is complete." :
+                    items.Count==0 ? "" :
+                    needsSetup ? "Use Ctrl or Shift to select several games. Connecting does not start a scan." :
+                    selectedCount==0 && visibleCount==0 && savedCount==0 ? "No eligible games here." :
+                    ReviewBeforeApplying ? "Review first lets you choose games and fields before applying changes." :
+                    "Scan & apply fills missing fields after approval. Existing titles and details stay unchanged.";
+                if (tooMany && !recoveryBlocked && !selectedReady)
+                    guidance+=visibleCount>limit ? " Choose a batch of up to 1,000 games." : " Select 1,000 eligible games or fewer.";
+                if (picked>selectedCount) guidance+=picked==1 ? " The selected game is not eligible." :
+                    " "+selectedCount+" of "+picked+" selected games are eligible.";
+                else if (displayed>visibleCount && visibleCount>0) guidance+=" "+visibleCount+" of "+displayed+" shown are eligible.";
+                scopeSummary.Text=guidance;
+                scopeSummary.Visibility=guidance.Length==0 ? Visibility.Collapsed : Visibility.Visible;
+            }
             if (cancelScanButton != null)
                 cancelScanButton.Visibility = scanning ? Visibility.Visible : Visibility.Collapsed;
             if (settingsButton != null) settingsButton.IsEnabled = !BusyForNavigation();
@@ -271,7 +408,7 @@ namespace SmartMetadataMatcher
             {
                 api.Dialogs.ShowErrorMessage(ex.Message,"IGDB settings unavailable");return;
             }
-            if (String.IsNullOrWhiteSpace(credentials.ClientId) ||
+            if (credentials==null || String.IsNullOrWhiteSpace(credentials.ClientId) ||
                 String.IsNullOrWhiteSpace(credentials.ClientSecret))
             {ShowIgdbSettings();return;}
             var requests=new List<Tuple<CatalogInput,long,string,string>>();
@@ -308,7 +445,7 @@ namespace SmartMetadataMatcher
             foreach(var request in requests)reviewState.ForgetStrict(request.Item1.Id);
             var token=scanOperation.Start();
             UpdateScanControls();
-            scanStatus.Text="Checking fresh strict evidence: 0 / "+requests.Count+". No writes.";
+            scanStatus.Text="Checking game matches · 0 / "+requests.Count+". No writes.";
             Task.Run(()=>{
                 var proved=new List<FreshStrictEvidence>();
                 int done=0;bool canceled=false;string error=null;
@@ -349,15 +486,15 @@ namespace SmartMetadataMatcher
                     {
                         reviewState.ClearStrict();
                         SafeReload();
-                        scanStatus.Text="Strict evidence could not be verified: "+ex.Message;
+                        scanStatus.Text="Could not verify the game matches. "+ex.Message;
                         UpdateScanControls();return;
                     }
-                    scanStatus.Text=wasCanceled?"Strict review canceled: "+ready+
-                        " eligible of "+checkedCount+" checked; no import approved.":
-                        failure!=null?"Strict review stopped after "+checkedCount+
-                        ": "+failure+". "+ready+" eligible; no import approved.":
-                        "Fresh strict check: "+ready+" / "+requests.Count+
-                        " eligible for live preflight. Review and approve separately.";
+                    scanStatus.Text=wasCanceled?"Match check canceled. "+ready+
+                        " matches verified out of "+checkedCount+" checked. No changes approved.":
+                        failure!=null?"Match check stopped after "+checkedCount+
+                        ": "+failure+". "+ready+" matches verified. No changes approved.":
+                        "Matches verified · "+ready+" / "+requests.Count+
+                        " ready for a field check. You can review changes before applying them.";
                     UpdateScanControls();
                     if (!wasCanceled && continueReview != null && window.IsVisible)
                         continueReview(scanStatus.Text);
@@ -414,12 +551,12 @@ namespace SmartMetadataMatcher
             if (BusyForNavigation() || ShowingScanResults || table == null) return;
             CatalogCredentialData credentials;
             try {credentials = new CatalogCredentialStore(dataPath).Load();}
-            catch (Exception ex)
+            catch (Exception)
             {
-                api.Dialogs.ShowErrorMessage("Could not load IGDB credentials: " + ex.Message,
-                    "IGDB settings"); return;
+                ShowIgdbSettings();
+                return;
             }
-            if (String.IsNullOrWhiteSpace(credentials.ClientId) ||
+            if (credentials==null || String.IsNullOrWhiteSpace(credentials.ClientId) ||
                 String.IsNullOrWhiteSpace(credentials.ClientSecret))
             {
                 ShowIgdbSettings();

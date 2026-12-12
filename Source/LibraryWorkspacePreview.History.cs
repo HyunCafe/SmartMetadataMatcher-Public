@@ -29,6 +29,15 @@ namespace SmartMetadataMatcher
             if (item.ChangedSeries) parts.Add("Series");
             return parts.Count == 0 ? "Other changes" : String.Join(", ", parts);
         }
+        private static Expander BackupHelp()
+        {
+            return new Expander {Header="How to back up in Playnite",Foreground=Text,IsExpanded=false,
+                Margin=new Thickness(0,0,0,7),
+                Content=Label("Cancel here. In Playnite, open the main menu and choose Library → Create backup. "+
+                    "Include Library, Library files and Extensions data together. Playnite restarts to create the backup. "+
+                    "Check the backup before returning.",12,Muted)};
+        }
+
         private void ShowWorkspaceRecoveryStatus()
         {
             try
@@ -39,15 +48,17 @@ namespace SmartMetadataMatcher
                     "\nArtwork stages: " + status.MediaStages +
                     "\nUnfinished artwork stages: " + status.OpenStages +
                     "\n\n" + (status.AllowsWrites ?
-                        "Both recovery ledgers are consistent. This does NOT confirm that " +
-                        "any specific Playnite field is unchanged." :
-                        "Recovery required; imports and native undo are blocked:\n" +
-                        String.Join("\n", status.Problems));
+                        "No unfinished operations were found. Undo still checks that " +
+                        "the fields have not changed since the import." :
+                        "Imports and undo are paused. An unfinished step can appear here before any import appears in History.\n"+
+                        String.Join("\n", status.Problems)+
+                        "\n\nClose Playnite and keep a copy of the library and extension data. Leave the recovery files in place. "+
+                        "Check a matching backup of both in a separate profile before restoring. Older backups can discard later edits.");
                 api.Dialogs.ShowMessage(message, "Recovery status — read-only");
             }
             catch (Exception ex)
             {
-                api.Dialogs.ShowErrorMessage("Recovery ledgers could not be verified: " +
+                api.Dialogs.ShowErrorMessage("Could not check recovery records. " +
                     ex.Message + "\nNo records changed.", "Recovery status unavailable");
             }
         }
@@ -120,7 +131,7 @@ namespace SmartMetadataMatcher
                 api.Dialogs.ShowErrorMessage("Undo stopped: " + ex.Message +
                     "\nInspect History and Recovery before retrying.","Undo failed safely");
             }
-            finally {reviewState.Import.Complete();}
+            finally { reviewState.Import.Complete(); UpdateScanControls(); }
         }
 
         // A selected history range is permission only for a contiguous newest-first
@@ -222,7 +233,7 @@ namespace SmartMetadataMatcher
                 api.Dialogs.ShowErrorMessage("Selected undo stopped: " + ex.Message +
                     "\nInspect History and Recovery before retrying.", "Selected undo stopped safely");
             }
-            finally { reviewState.Import.Complete(); }
+            finally { reviewState.Import.Complete(); UpdateScanControls(); }
         }
 
         // Ignore/restore is a private discovery preference, not a Playnite metadata update.
@@ -365,18 +376,20 @@ namespace SmartMetadataMatcher
                 var title = Label(history.Count + " recorded operations · journal history", 19, Text);
                 title.FontWeight = FontWeights.SemiBold; title.Margin = new Thickness(0, 0, 0, 8);
                 DockPanel.SetDock(title, Dock.Top); root.Children.Add(title);
-                var help = Label("Review recorded changes below. Undo latest or select contiguous newest-first " +
-                    "operations for conditional undo. Every field and recovery ledger is rechecked " +
-                    "before approval; no changes occur by opening History. Legacy metadata is available through Undo latest " +
-                    "after newer imports are undone." +
-                    (legacyError == null ? "" : "\n" + legacyError), 12, Muted);
+                var help = Label((recoveryBlocked ? "Imports and undo are paused. Open Recovery status for the next step." :
+                    history.Count==0 ? "Imports will appear here. Use Recovery status to check for interrupted work." :
+                    "Undo latest restores the most recent import across all History. To undo several, select consecutive imports starting with the newest. Later edits are protected.") +
+                    (history.Any(x=>x.Status=="Legacy import") ? " Legacy metadata is available through Undo latest after newer imports are undone." : "") +
+                    (legacyError == null ? "" : "\n" + legacyError), 12, recoveryBlocked ? Warning : Muted);
                 help.Margin = new Thickness(0, 0, 0, 12);
                 DockPanel.SetDock(help, Dock.Top); root.Children.Add(help);
                 var bottom = new WrapPanel {HorizontalAlignment = HorizontalAlignment.Right,
                     Margin = new Thickness(0, 12, 0, 0)};
                 DockPanel.SetDock(bottom, Dock.Bottom); root.Children.Add(bottom);
-                bottom.Children.Add(ActionButton("Recovery status", "\uE721", ShowWorkspaceRecoveryStatus));
-                bottom.Children.Add(ActionButton("Undo latest import...", "\uE7A7", () => UndoLatestFromHistory(dialog), true));
+                bottom.Children.Add(ActionButton("Recovery status", "\uE721", ShowWorkspaceRecoveryStatus,recoveryBlocked));
+                var undoLatest=ActionButton("Undo latest import...", "\uE7A7", () => UndoLatestFromHistory(dialog), !recoveryBlocked);
+                undoLatest.IsEnabled=!recoveryBlocked && history.Any(x=>x.Status=="Recorded applied" || x.Status=="Legacy import");
+                bottom.Children.Add(undoLatest);
                 bottom.Children.Add(ActionButton("Close history", "\uE8BB", () => dialog.Close()));
                 // Search/status/hide are presentation only. Filtering never changes
                 // journal order or changes which operation is legally undoable.
@@ -458,8 +471,10 @@ namespace SmartMetadataMatcher
                 });
                 visibilityButton.ToolTip = "Manage history visibility or explicitly approve title corrections and legacy undo. Journal records are retained.";
                 filters.Children.Add(visibilityButton);
-                bottom.Children.Insert(2, ActionButton("Undo selected recent...", "\uE7A7",
-                    () => UndoSelectedFromHistory(dialog,grid)));
+                var selectedUndo=ActionButton("Undo selected recent...", "\uE7A7",()=>UndoSelectedFromHistory(dialog,grid));
+                selectedUndo.IsEnabled=false;
+                grid.SelectionChanged+=(sender,args)=>selectedUndo.IsEnabled=!recoveryBlocked && grid.SelectedItems.Count>0;
+                bottom.Children.Insert(2,selectedUndo);
                 refreshHistoryView();
                 root.Children.Add(grid);
                 dialog.Content = root; dialog.ShowDialog();

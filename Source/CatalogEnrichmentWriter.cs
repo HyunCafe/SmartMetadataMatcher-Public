@@ -181,6 +181,7 @@ namespace SmartMetadataMatcher
                 return CatalogApplyResult.Skipped();
 
             // Every imported image is tracked so undo can remove only files created by us.
+            var beforeStaging=WorkspaceNativeApprovedSnapshot.Capture(game);
             var imported=new List<string>();
             bool prepareAttempted=false;
             bool mediaUploadUncertain=false;
@@ -265,6 +266,16 @@ namespace SmartMetadataMatcher
                     journal.MediaStaging.AbandonClean(e.OperationId);
                     return CatalogApplyResult.Skipped();
                 }
+                // Playnite can notify other extensions synchronously during AddFile
+                // or a shared metadata Add. Re-read after those callbacks, before
+                // recording an intent or applying a stale missing-field decision.
+                game=api.Database.Games[gameId];
+                if (!beforeStaging.Matches(game))
+                    throw new InvalidOperationException("The game changed while staging metadata. Inspect recovery before retrying.");
+                if (e.ChangedName && CatalogImportDraft.ResolveTitle(game.Name,catalog.Name,gameId,expectedPlatform,
+                    api.Database.Games.Where(g=>g!=null).Select(g=>Tuple.Create(g.Id,g.Name,Platforms(g))),
+                    rename,draft)!=approvedDisplayTitle)
+                    throw new InvalidOperationException("The approved title now conflicts with the library. Inspect recovery before retrying.");
                 prepareAttempted=true;
                 journal.Prepare(e);
                 journal.MediaStaging.HandOff(e.OperationId);
@@ -280,8 +291,8 @@ namespace SmartMetadataMatcher
                 if(e.ChangedPublishers) game.PublisherIds=e.AfterPublishers.ToList();
                 if(e.ChangedSeries) game.SeriesIds=e.AfterSeries.ToList();
                 api.Database.Games.Update(game);
-                // Should a process crash between Update and Commit, undo still sees P and
-                // can safely reconcile all before/after fields without guessing.
+                // If Update persists but Commit is interrupted, the pending
+                // intent blocks further writes until recovery is inspected.
                 journal.Commit(e.OperationId);
                 return CatalogApplyResult.Applied(e);
             }

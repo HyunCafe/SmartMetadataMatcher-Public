@@ -1,5 +1,39 @@
 # Changelog
 
+## v0.5.125 - First use and library navigation
+
+- Open Smart Metadata Matcher directly from Playnite’s Extensions menu or right-click selected games.
+- Connect IGDB from the workspace. In-app instructions lead to the Twitch developer console. The connection check saves working credentials in one action and leaves existing settings intact if the check fails.
+- Open the library with a summary of missing fields. Opening from Playnite games preserves their selection. A filter no longer picks a different game when a selection disappears.
+- Select visible games in groups of up to 1,000 without changing the import limit. Review the exact list before applying anything.
+- Reach metadata customization directly, see backup instructions at approval and open recovery status from the warning. Recovery blocks automatic imports and undo.
+
+## v0.5.123 - Product checks, safe staging and scan results
+
+- Check Windows Steam product links before accepting a unique title. Recheck older automatic matches and keep manual decisions.
+- Reject extra installment numbers on inferred platform editions. Route completed searches with only unrelated add-ons or sequels to catalog limits.
+- Stop if a game changes while Playnite stages artwork or shared metadata. Preserve intervening edits and block further writes when recovery is needed.
+- Put confirmed games due for a field recheck in To check. Keep identity changes and conflicts visible for review.
+- Restore Settings, Review first and scan controls as soon as the latest or selected undo finishes.
+- Show each updated game once with its applied fields, incomplete data and omitted artwork. Preview and import now validate image IDs the same way.
+
+## v0.5.122 - Verified platform editions
+
+- Resolve an exact original title to its uniquely linked port, remaster or expanded release when the catalog excludes the original on the requested platform and the evidence agrees.
+- Exclude unrelated add-ons and explicit later installments from automatically offered review leads. Exact titles and scoped aliases still appear for review.
+- Recheck a verified platform edition's parent link before authorized missing-field writes.
+
+## v0.5.121 - Actions that match the available evidence
+
+- Confirm one matching lead directly, choose among several, or open the right search or check for a row without a choice.
+- Keep release qualifiers when evaluating leads from shortened searches. Carry a verified identity from review discovery into the suggestion without granting import approval.
+- Keep incomplete checks and catalog limits visible. Manual confirmation, exact verification and review of metadata changes remain separate steps.
+
+## v0.5.120 - Verified collection members
+
+- Automatically resolve one exact playable member of a verified collection when the platform and release evidence agree and the checked candidates leave a unique match.
+- Fill verified missing fields in the authorized scan. Leave the member’s artwork and release date for review when the local entry names the collection.
+
 ## v0.5.119 - Same-title review
 
 - Check for competing editions before selecting a multi-platform remaster or port released later on the requested platform. A bare title can refer to either PSP release of Final Fantasy II.

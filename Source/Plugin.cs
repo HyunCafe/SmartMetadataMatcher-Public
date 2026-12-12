@@ -9,8 +9,8 @@ using Playnite.SDK.Plugins;
 [assembly: AssemblyCompany("HyunCafe")]
 [assembly: AssemblyProduct("Smart Metadata Matcher")]
 [assembly: AssemblyDescription("Review IGDB candidates and enrich missing Playnite metadata with user approval") ]
-[assembly: AssemblyVersion("0.5.119.0")]
-[assembly: AssemblyFileVersion("0.5.119.0")]
+[assembly: AssemblyVersion("0.5.125.0")]
+[assembly: AssemblyFileVersion("0.5.125.0")]
 
 namespace SmartMetadataMatcher
 {
@@ -25,8 +25,8 @@ namespace SmartMetadataMatcher
         {
             yield return new MainMenuItem
             {
-                Description = "Open Library Workspace...",
-                MenuSection = "@Smart Metadata Matcher",
+                Description = "Smart Metadata Matcher...",
+                MenuSection = "@",
                 Action = a => OpenWorkspace(() =>
                     new LibraryWorkspacePreview(PlayniteApi, GetPluginUserDataPath()).Show())
             };

@@ -115,6 +115,8 @@ namespace SmartMetadataMatcher
             retained.Evidence = "Fresh discovery did not verify the saved identity. Review the game before import.";
             retained.StrictBinding = null;
             retained.ProviderFacts = null;
+            retained.CollectionId = 0;
+            retained.BaseReleaseId = 0;
             retained.NoAdditionsMask = null;
             retained.NoAdditionsUtc = null;
             retained.CandidateAvailabilityBinding = null;
@@ -145,6 +147,8 @@ namespace SmartMetadataMatcher
             rejected.Status="Review";
             rejected.StrictBinding=null;
             rejected.ProviderFacts=null;
+            rejected.CollectionId=0;
+            rejected.BaseReleaseId=0;
             rejected.NoAdditionsMask=null;
             rejected.NoAdditionsUtc=null;
             rejected.CandidateAvailabilityBinding=null;

@@ -190,6 +190,9 @@ namespace SmartMetadataMatcher
             reviewNext.Margin = new Thickness(0, 5, 0, 2);
             AutomationProperties.SetName(reviewNext, "Next step in metadata review");
             footer.Children.Add(reviewNext);
+            var backupHelp=BackupHelp();
+            backupHelp.Visibility=Visibility.Collapsed;
+            footer.Children.Add(backupHelp);
             reviewFeedback = Label(reviewMessage ?? "", 13, Text);
             AutomationProperties.SetName(reviewFeedback, "Review progress and results");
             footer.Children.Add(new ScrollViewer {Content = reviewFeedback, MaxHeight = 52,
@@ -207,6 +210,7 @@ namespace SmartMetadataMatcher
             reviewBackup = new CheckBox {Content = Label("I verified a restorable backup of Playnite and extension data.", 13, Text),
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 3, 10, 3), Foreground = Text};
             AutomationProperties.SetName(reviewBackup, "Verified restorable backup of Playnite and extension data");
+            backupHelp.SetBinding(UIElement.VisibilityProperty,new Binding("Visibility") {Source=reviewBackup});
             actions.Children.Add(reviewBackup);
             reviewApply = ActionButton("Review included", "\uE8FB", ApplyWorkspaceReview, true);
             actions.Children.Add(reviewApply);
@@ -549,7 +553,7 @@ namespace SmartMetadataMatcher
             return new DataTemplate {VisualTree = stack};
         }
 
-        private static DataTemplate ReviewStatusTemplate()
+        private DataTemplate ReviewStatusTemplate()
         {
             var stack = ReviewCellStack();
             var state = ReviewText("Status", 12, null);
@@ -559,9 +563,9 @@ namespace SmartMetadataMatcher
             var detail=ReviewText("StatusDetail", 11, Muted);
             detail.SetBinding(ToolTipService.ToolTipProperty,new Binding("LeadEvidence"));
             var detailStyle=new Style(typeof(TextBlock));
-            var hasChoices=new DataTrigger {Binding=new Binding("CanChoose"),Value=true};
-            hasChoices.Setters.Add(new Setter(UIElement.VisibilityProperty,Visibility.Collapsed));
-            detailStyle.Triggers.Add(hasChoices);detail.SetValue(FrameworkElement.StyleProperty,detailStyle);
+            var emptyDetail=new DataTrigger {Binding=new Binding("StatusDetail"),Value=""};
+            emptyDetail.Setters.Add(new Setter(UIElement.VisibilityProperty,Visibility.Collapsed));
+            detailStyle.Triggers.Add(emptyDetail);detail.SetValue(FrameworkElement.StyleProperty,detailStyle);
             stack.AppendChild(detail);
             var choiceCell=new FrameworkElementFactory(typeof(Grid));
             choiceCell.SetBinding(UIElement.VisibilityProperty,new Binding("CanChoose") {Converter=new BooleanToVisibilityConverter()});
@@ -583,7 +587,7 @@ namespace SmartMetadataMatcher
             picker.SetBinding(AutomationProperties.NameProperty,new Binding("Name") {StringFormat="Choose catalog match for {0}"});
             // A local unbased Style suppresses Playnite's implicit ComboBox theme.
             // Bind visibility directly and retain the same theme as the toolbar.
-            picker.SetBinding(UIElement.VisibilityProperty,new Binding("CanChoose") {Converter=new BooleanToVisibilityConverter()});
+            picker.SetBinding(UIElement.VisibilityProperty,new Binding("HasChoicePicker") {Converter=new BooleanToVisibilityConverter()});
             choiceCell.AppendChild(picker);
             // A visible lead is a placeholder, not a selected ComboBox item.
             // Keep the compact two-line row and the native keyboard behavior.
@@ -593,17 +597,52 @@ namespace SmartMetadataMatcher
             lead.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);
             var placeholder=new Style(typeof(TextBlock));
             placeholder.Setters.Add(new Setter(UIElement.VisibilityProperty,Visibility.Collapsed));
-            var unchosen=new DataTrigger {Binding=new Binding("PendingChoice"),Value=null};
+            var unchosen=new MultiDataTrigger();
+            unchosen.Conditions.Add(new Condition(new Binding("HasChoicePicker"),true));
+            unchosen.Conditions.Add(new Condition(new Binding("PendingChoice"),null));
             unchosen.Setters.Add(new Setter(UIElement.VisibilityProperty,Visibility.Visible));
-            placeholder.Triggers.Add(unchosen);lead.SetValue(FrameworkElement.StyleProperty,placeholder);
+            placeholder.Triggers.Add(unchosen);
+            lead.SetValue(FrameworkElement.StyleProperty,placeholder);
             choiceCell.AppendChild(lead);
             stack.AppendChild(choiceCell);
+            var soleLead=ReviewText("LeadDetail",11,Muted);
+            soleLead.SetBinding(UIElement.VisibilityProperty,new Binding("ShowLead") {Converter=new BooleanToVisibilityConverter()});
+            soleLead.SetBinding(ToolTipService.ToolTipProperty,new Binding("LeadEvidence"));
+            stack.AppendChild(soleLead);
+            var action=new FrameworkElementFactory(typeof(Button));
+            action.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Left);
+            action.SetValue(FrameworkElement.MarginProperty,new Thickness(0,3,0,0));
+            action.SetBinding(ContentControl.ContentProperty,new Binding("RowActionLabel"));
+            action.SetBinding(ToolTipService.ToolTipProperty,new Binding("LeadEvidence"));
+            action.SetBinding(UIElement.VisibilityProperty,new Binding("HasRowAction") {Converter=new BooleanToVisibilityConverter()});
+            action.SetBinding(AutomationProperties.NameProperty,new MultiBinding {
+                StringFormat="{0} for {1}",Bindings={new Binding("RowActionLabel"),new Binding("Name")}
+            });
+            action.AddHandler(Button.ClickEvent,new RoutedEventHandler(ActivateReviewRow));
+            stack.AppendChild(action);
             var why=ReviewText("DecisionDetail",11,Muted);
             why.SetValue(TextBlock.TextWrappingProperty,TextWrapping.Wrap);
             why.SetBinding(ToolTipService.ToolTipProperty,new Binding("LeadEvidence"));
             why.SetBinding(UIElement.VisibilityProperty,new Binding("HasDecisionDetail") {Converter=new BooleanToVisibilityConverter()});
             stack.AppendChild(why);
             return new DataTemplate {VisualTree = stack};
+        }
+
+        private void ActivateReviewRow(object sender,RoutedEventArgs args)
+        {
+            var button=sender as Button;
+            var game=button==null ? null : button.DataContext as ReviewGame;
+            if (game==null || BusyForNavigation() || reviewDetailOpen || reviewView==ReviewView.Selected) return;
+            switch (game.RowAction)
+            {
+                case WorkspaceReviewAction.ConfirmSingle:
+                    ChooseWorkspaceMatch(game,ReviewLibraryGame(game.Id),game.Choices[0].Record);
+                    break;
+                case WorkspaceReviewAction.Search:
+                case WorkspaceReviewAction.Check:
+                    ShowReviewInspector(game);
+                    break;
+            }
         }
 
         private static readonly Brush ReviewReplacement = Color(198, 186, 255);

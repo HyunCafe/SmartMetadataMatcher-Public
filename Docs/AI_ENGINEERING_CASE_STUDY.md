@@ -1,80 +1,88 @@
-# AI-assisted engineering case study
+# How one exact match became a regression test
 
-**Smart Metadata Matcher · v0.5.119 development source · December 6, 2026**
+**Smart Metadata Matcher · Engineering case study · v0.5.125 · December 12, 2026**
 
-[Project overview](../README.md) · [Source](../Source/) · [Tests](../Tests/) · [Earlier v0.5.115 download](https://github.com/HyunCafe/SmartMetadataMatcher-Public/releases/tag/v0.5.115-preview.1)
+[Project overview](../README.md) · [Matching code](../Source/CatalogSmartResolver.cs) · [Regression tests](../Tests/Stage5IdentityAutomationTests.cs) · [Release evidence](../RELEASE_READINESS.md)
 
-## The engineering problem
+A game called *Coral Signal* had one exact title match on Windows. The extension confidently filled its description. A second identifier, the Steam product ID, pointed to a different game.
 
-A game library presents an entity-resolution problem with noisy inputs, incomplete third-party data and consequential writes. Similar names can refer to different sequels, editions, ports or platforms. The challenge is to automate useful work without treating a plausible match as permission to change a user's library.
+I use cases like this to decide where automatic updates earn their place. The goal is to save people the work of comparing every game while protecting the data they already curated.
 
-The project began with a practical need in my own Playnite library. I direct product goals, requirements, architectural trade-offs and acceptance decisions, using AI as a research, design, implementation and review partner. This is a working C#/WPF desktop extension, not a standalone demonstration of generated code. Runtime matching uses structured catalog evidence and deterministic rules; it does not require an LLM service.
+## Reproducing the error
 
-## How I collaborate with AI
+*Coral Signal* is a fictional game in a disposable Playnite database. The catalog responses were simulated. This made it possible to repeat the same conflict and inspect the database after each run.
 
-| Responsibility | Practice |
+1. Give the local game a Windows platform and an ID from Playnite’s Steam integration.
+2. Return one exact title match from the catalog. For the product ID, return another record.
+3. Run an authorized scan. Reopen the database and compare the description and History with an independent control game.
+
+In v0.5.122 a shortcut accepted the title before consulting the product link. The wrong description reached the database. A test that looked only at the ranking of the title candidate would have missed the failure.
+
+## Changing the rule
+
+The [resolver](../Source/CatalogSmartResolver.cs) now checks the Steam product when the game comes from the supported integration and the requested platform is Windows only. The change applies across titles. A missing link and a contradictory link carry different information.
+
+| Evidence | Expected decision |
 | --- | --- |
-| Product direction | Define the desired user outcome, safety invariants and acceptance criteria; evaluate real UI behavior. |
-| Technical coordination | Maintain a central development plan, bounded assignments, Git checkpoints and explicit handoffs when changing sessions. |
-| Implementation | Use AI-assisted source changes, local builds, targeted tests and counterexamples rather than accepting plausible-looking code as complete. |
-| Independent review | Use fresh model-assisted reviews to challenge existing logic, trace dependencies and identify root causes. Compare proposed changes against a known baseline. |
-| Acceptance | Inspect actual application behavior, distinguish fixture evidence from native observations, and retain human control over data writes and release decisions. |
+| The exact candidate and product agree | Continue with the remaining identity and field checks. Avoid a redundant lookup. |
+| No product link exists | Evaluate the independent title, platform and release evidence. Absence alone does not disqualify a match. |
+| The link contradicts the proposed game | Withhold automatic approval of that candidate. Keep a supported alternative available for review. |
+| The provider cannot finish the check | Mark the check incomplete and leave the game unchanged. |
 
-This workflow evolved because isolated fixes and successful source checks did not necessarily deliver a coherent user experience. Independent assessments shifted the emphasis from individual features and queue counts toward the full discovery-to-write path. The project is a practical example of maintaining context and engineering accountability over a long-running AI-assisted development effort. Independent model-assisted review is not third-party certification.
+The [`CompetingStoreEvidence` test](../Tests/Stage5IdentityAutomationTests.cs) covers ten variations, including multiple records, inconsistent links and an unavailable provider. It checks the chosen ID where automation is allowed and counts the product requests. A separate [generalization suite](../Tests/UniversalMatchingTests.cs) challenges the rules with changed inputs.
 
-## Three representative engineering decisions
+## Following the decision into Playnite
 
-### 1. Resolve identities with evidence, not just similarity
+An eligible identity still needs a missing field, a named scope and permission to update it. A [saved identity](../Source/CatalogConfirmedIdentities.cs) can outlive a lookup. The [approval contract](../Source/WorkspaceReviewContract.cs) and [journaled writer](../Source/CatalogEnrichmentWriter.cs) apply to both automatic and reviewed changes.
 
-A ranking helps decide which candidate to investigate first; it is not sufficient authorization. Edition and sequel distinctions, platform compatibility, relevant release dates and plausible rival identities matter. The resolver distinguishes recommendations, verified evidence and explicit user decisions. When coverage or identity remains uncertain, the safe result is review or an incomplete check.
+```mermaid
+flowchart TD
+    A[Chosen Playnite games] --> B{Evidence supports one release?}
+    B -->|Uncertain| C[Compare releases or retry]
+    B -->|Yes| D[Check missing fields and approval]
+    C -->|Confirmed by user| D
+    D --> E{Game still matches the approved snapshot?}
+    E -->|Changed| F[Preserve intervening edit]
+    E -->|Unchanged| G[Write approved fields and record History]
+```
 
-Inspect: [resolver](../Source/CatalogSmartResolver.cs), [core identity rules](../Source/CatalogCore.cs), [generalization tests](../Tests/UniversalMatchingTests.cs), [resolver tests](../Tests/CatalogSmartResolverTests.cs).
+In another test, the game changed while the extension was preparing shared metadata. A check made only at the start of the operation would have been too early. The writer now checks the game again after staging. The intervening edit survived, no import was committed, and the unresolved operation blocked further writes.
 
-### 2. Separate durable intent, discovery evidence and write authorization
+## What I delegated to AI
 
-A saved user choice is not the same thing as a temporary lookup result. Identity evidence, metadata availability and approval have different responsibilities and lifetimes. A correct identity may have no useful missing metadata. Automatic writes are scoped and missing-only; reviewed writes require explicit approval and live checks. Both paths use the shared writer.
+I set the product goal and the boundaries for writes. I used AI to trace the early return across the resolver, cache and writer, develop counterexamples, implement the general rule and compare results against the earlier build. The decision to ship depends on repeatable observations, including which records actually changed.
 
-Inspect: [saved identities](../Source/CatalogConfirmedIdentities.cs), [scan workflow](../Source/AutomaticScanOperation.cs), [approval contract](../Source/WorkspaceReviewContract.cs), [writer](../Source/CatalogEnrichmentWriter.cs).
+The same method helped with usability. Opening the workspace from the main menu used to select the first game. That made a one-game scan look like the default. For v0.5.125 a separate WPF test opened a library, filtered out a selection and verified that the workspace chose no replacement. Opening from a right-click still preserves the selected games.
 
-### 3. Improve orchestration without weakening safety
+## Evidence and limits
 
-Earlier automation waited for discovery to complete before writing. The v0.5.107 change processes verified ready games first, then works in bounded waves, preserving earlier completed commits when a later provider read fails. It also preserves credible alias rivals and distinguishes definitively incompatible results from incomplete checks. Cache changes reduce redundant persistence work while retaining content checks.
+| v0.5.125 check | Observation | Scope |
+| --- | --- | --- |
+| Automatic scan of seven games | Four updated, two held for review and one without a match. The conflicting product stayed untouched. | Simulated replies and an isolated Playnite database |
+| Cancel a two-game reviewed import | Zero committed before starting, one after the first update, two without cancellation. Reopened History agreed. | Simulated replies and an isolated database |
+| Filter 1,038 games to 1,030 eligible entries | Two nonoverlapping selections of 1,000 and 30, with no writes. | WPF workspace with synthetic games |
+| Undo the latest of two previous imports | The earlier import and both saved identity choices survived reopening. | Playnite Desktop 10.63 with a disposable profile |
 
-Inspect: [development history](../CHANGELOG.md), [scan workflow](../Source/AutomaticScanOperation.cs), [cache](../Source/CatalogScanCache.cs), [automation tests](../Tests/Stage5IdentityAutomationTests.cs).
+These checks cover specific failures. Measuring accuracy requires a separate, independently labeled set of games. Live provider testing, installation and controlled interruptions inside Desktop remain open. See the [acceptance plan](DESIGN_C_RUNTIME_ACCEPTANCE.md).
 
-## Measured results and evidence quality
+<details>
+<summary><strong>Earlier matching and performance experiments</strong></summary>
 
-The following historical comparisons are documented in the [evaluation record](EVALUATION.md).
+On 17 labeled development examples, v0.5.118 raised correct automation from three to six of the six eligible games and reduced incorrect automatic choices from four to zero. A separate replay still exposed a case where two PSP editions of *Final Fantasy II* fit the same short title. Version 0.5.119 kept both for review. The 24-input replay yielded nine automatic decisions, two suggestions, eleven manual comparisons and two cases without a compatible match. It lacked original user-confirmed IDs, so those counts describe routing only.
+
+A separate database rehearsal checked whether a manual *Shadow Warrior* override survived batch confirmation. It did, and an excluded genre and an out-of-scope control retained their earlier values.
 
 | Workload | Baseline | Candidate | Observed result |
 | --- | --- | --- | --- |
-| Synthetic matcher, median of four measured rounds | v0.5.76 | v0.5.77 | 784 → 126 ms; Gen 0 collections 115 → 14 |
-| Cache persistence, 2,000 existing + 200 new records, median of three runs | v0.5.77 | v0.5.79 | 404 → 119 ms; allocation 218.4 → 12.5 MB; full snapshot replacements 20 → 1 |
-| Same 26 public-title live lookup examples | v0.5.77 | v0.5.79 | 31.61 → 15.37 s; both returned 19 correct strict results and zero false strict results |
-| Same twelve-game disposable Playnite read-only scan | v0.5.77 | v0.5.79 | 18.09 → 9.49 s; records reusable after reload |
+| Synthetic matcher, median of four measured rounds | v0.5.76 | v0.5.77 | 784 → 126 ms, Gen 0 collections 115 → 14 |
+| Cache persistence, 2,000 existing + 200 new records, median of three runs | v0.5.77 | v0.5.79 | 404 → 119 ms, allocation 218.4 → 12.5 MB, full snapshot replacements 20 → 1 |
+| Same 26 public-title live lookup examples | v0.5.77 | v0.5.79 | 31.61 → 15.37 s, both returned 19 correct strict results and zero false strict results |
+| Same twelve-game disposable Playnite read-only scan | v0.5.77 | v0.5.79 | 18.09 → 9.49 s, records reusable after reload |
 
-These comparisons cover particular workloads and older versions. They do not establish population-level accuracy or v0.5.115 end-to-end throughput. The live provider comparison is a single run and latency may vary.
+These are historical measurements for specific workloads. The live comparison was a single run. [Evaluation method and caveats](EVALUATION.md)
 
-**From fixture improvement to a new counterexample.** On the same 17 labeled development fixtures, v0.5.118 correctly automated six of six eligible cases, up from three, and eliminated four incorrect automatic choices. Replaying different inputs exposed a remaining problem: the plain PSP title *Final Fantasy 2* fit two editions. v0.5.119 holds that decision for review. For staged *Shadow Warrior* and *Tomb Raider* entries, the matching developer credit now explains which release leads. The 24-input replay produced nine automatic matches, two suggestions, eleven manual comparisons and two cases without a compatible match. It had no collection of original user-confirmed identities from which to estimate accuracy.
+</details>
 
-A disposable database rehearsal exercised the override and approval path. After reopening the database, History agreed with three saved identities, including the user's chosen Shadow Warrior release. An excluded genre and an out-of-scope game retained their original values. The package also loaded in disposable Playnite 10.63. The complete native review walkthrough and interrupted-write recovery acceptance remain open. [Public Windows CI](https://github.com/HyunCafe/SmartMetadataMatcher-Public/actions/workflows/windows-ci.yml) · [Release readiness](../RELEASE_READINESS.md)
+## Reproduce the automated checks
 
-![Actual selected-scope scan results from v0.5.115](readme/development-v05115-results.png)
-
-## Why this is a demanding AI-assisted workflow
-
-The engineering work spans C# and WPF, asynchronous desktop UI state, provider APIs, evidence-based matching, persistence, media staging, write authorization, failure recovery, compatibility, packaging and repeatable tests. Changes in one area can invalidate assumptions in another. Fresh reviews, larger-context architectural reasoning and targeted behavioral testing are useful when reconciling those dependencies, especially when a symptom spans multiple components.
-
-The development objective is correct, useful enrichment with the fewest necessary user decisions, not maximum code generation or minimum review counts. Higher automation is worthwhile only when evidence supports it.
-
-## Next validation milestones
-
-- Complete representative native review-first imports, cancellation and conditional undo.
-- Demonstrate interrupted-write recovery and paired-backup restoration on disposable profiles before production release.
-- Evaluate independently labeled held-out identity cases, field-level enrichment and native full-path performance; investigate remaining catalog and platform-specific artwork limitations.
-
-No claim is made that all runtime acceptance gates are complete, that the matcher outperforms other providers, or that the development approach establishes a general AI model benchmark.
-
-## Reproduce or inspect
-
-Start with the [Windows candidate build](../Tools/Build-Candidate.ps1), [CI workflow](../.github/workflows/windows-ci.yml), [architecture and trust boundaries](ARCHITECTURE.md), [evaluation protocol](EVALUATION.md), and [release criteria](RELEASE_GATE.md). The public source can be built as an experimental candidate for testing with paired backups. The repository deliberately excludes private library exports, credentials and local development state.
+Use the [Windows build instructions](../README.md#get-the-current-build) or inspect the [workflow](../.github/workflows/windows-ci.yml). The repository includes the C# regression tests. The Desktop checks above used separate disposable profiles. The [architecture guide](ARCHITECTURE.md) maps the components and the [release checklist](RELEASE_GATE.md) describes what remains before distribution.

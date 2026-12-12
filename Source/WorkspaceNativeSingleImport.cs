@@ -120,6 +120,8 @@ namespace SmartMetadataMatcher
                     throw new ImportItemUnavailableException("Playnite metadata changed since final approval.");
             }));
             bool reusedProof=requireFreshStrict && review.HasCurrentProof(approvedIdentity);
+            long collectionId=review.CollectionId(gameId);
+            long baseReleaseId=review.BaseReleaseId(gameId);
             CatalogGame exact;
             byte[] cover = null, icon = null, background = null;
             var omitted = new List<string>();
@@ -143,13 +145,17 @@ namespace SmartMetadataMatcher
                     var resolved=CatalogSmartResolver.ResolveWithExactFallback(approvedIdentity,matches,client,token);
                     if (!CatalogCore.CanAutoPlan(resolved) || resolved.Game==null ||
                         resolved.Game.Id!=catalogId ||
+                        (collectionId>0 && resolved.CollectionId!=collectionId) ||
+                        (baseReleaseId>0 && resolved.BaseReleaseId!=baseReleaseId) ||
                         !String.Equals(resolved.Game.Name,catalogTitle,StringComparison.Ordinal) ||
-                        CatalogSmartResolver.DecisionFacts(approvedIdentity,resolved.Game)!=
-                            CatalogSmartResolver.DecisionFacts(approvedIdentity,exact))
+                        CatalogSmartResolver.DecisionFacts(approvedIdentity,resolved.Game,resolved.CollectionId,resolved.BaseReleaseId)!=
+                            CatalogSmartResolver.DecisionFacts(approvedIdentity,exact,resolved.CollectionId,resolved.BaseReleaseId))
                         throw new InvalidOperationException(
                             "Fresh strict matching no longer uniquely verifies this exact IGDB game and edition. Review identity manually.");
+                    collectionId=resolved.CollectionId;
+                    baseReleaseId=resolved.BaseReleaseId;
                 }
-                if (requireFreshStrict && !CatalogSmartResolver.LiveIdentityCompatible(approvedIdentity,exact))
+                if (requireFreshStrict && !CatalogSmartResolver.LiveIdentityCompatible(approvedIdentity,exact,collectionId:collectionId,baseReleaseId:baseReleaseId))
                     throw new InvalidOperationException("Strict provider identity changed.");
                 var exactIdentity = approvedIdentity;
                 if (!WorkspaceIdentityRules.MatchesExact(exactIdentity,catalogId,catalogTitle,exact))

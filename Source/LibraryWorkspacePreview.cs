@@ -35,6 +35,11 @@ namespace SmartMetadataMatcher
         private TextBox search;
         private TextBlock notice;
         private Border noticeFrame;
+        private Button noticeAction, batchButton, clearHighlight;
+        private bool needsSetup, recoveryBlocked;
+        private DockPanel gameInspector;
+        private ScrollViewer overview;
+        private bool overviewCurrent;
         private TextBlock metricChoices, metricImprove;
         private const int ImproveView = 0, AllGamesView = 5;
         private static readonly string[] LibraryViews = {"To improve", "Needs attention", "To check", "Complete", "Catalog limits", "All games", "Ignored", "Suggestions"};
@@ -347,6 +352,7 @@ namespace SmartMetadataMatcher
                 VerticalContentAlignment = VerticalAlignment.Center,
                 Background = primary ? Accent : PanelRaised, Foreground = color,
                 BorderBrush = primary ? Accent : Stroke, BorderThickness = new Thickness(1)};
+            System.Windows.Automation.AutomationProperties.SetName(button,caption);
             button.Click += (sender, args) => action();
             return button;
         }
@@ -546,7 +552,7 @@ namespace SmartMetadataMatcher
                 .GroupBy(x => x.GameId).ToDictionary(x => x.Key, x => x.ToList());
             var recovery = CatalogRecoveryConsistency.Inspect(
                 journal.MediaStaging.AllStages(), journalEntries);
-            bool recoveryBlocked = !recovery.AllowsWrites;
+            recoveryBlocked = !recovery.AllowsWrites;
             var local = new List<LibraryWorkspaceItem>();
             var localGames = new Dictionary<Guid, Game>();
             var now = DateTime.UtcNow;
@@ -597,7 +603,19 @@ namespace SmartMetadataMatcher
                     else if (cached.Status == "Review") identity = WorkspaceIdentityState.NeedsReview;
                     else if (cached.Status == "Strong candidate") identity = WorkspaceIdentityState.Suggested;
                 }
-                if (staleChoice != null)
+                // A confirmed game can need a new field check after import. Keep the
+                // stale key for scan validation and never revive old approval evidence.
+                bool recheckConfirmed = staleChoice != null && canReplanChoice &&
+                    (storedChoice == null || (storedChoice.IdentityConflict == null &&
+                    storedChoice.CatalogId == choice.IgdbId.ToString(System.Globalization.CultureInfo.InvariantCulture) &&
+                    CatalogConfirmedIdentities.SameDisplayText(storedChoice.Candidate,choice.CatalogTitle)));
+                if (recheckConfirmed)
+                {
+                    matchTitle = choice.CatalogTitle;
+                    evidence = "Your match is saved. The next scan will recheck IGDB ID " +
+                        choice.IgdbId + " for missing fields.";
+                }
+                else if (staleChoice != null)
                 {
                     identity = WorkspaceIdentityState.NeedsReview;
                     matchTitle = storedChoice == null ? (choice==null ? "Previous choice needs review" : choice.CatalogTitle) : storedChoice.Candidate;
@@ -635,7 +653,7 @@ namespace SmartMetadataMatcher
                     CatalogEnrichmentNeeds.Describe(cached.IncompleteFieldMask & input.MissingMask);
                 var state = new WorkspaceTaskInput {
                     Lookup = candidateCheckIncomplete || exactFieldsIncomplete ? WorkspaceLookupState.Failed :
-                        uncheckedAbsence ? WorkspaceLookupState.NotChecked :
+                        uncheckedAbsence || recheckConfirmed ? WorkspaceLookupState.NotChecked :
                         saved || staleChoice != null ? WorkspaceLookupState.Saved : WorkspaceLookupState.NotChecked,
                     Identity = identity,
                     Fields = noAdditions ? WorkspaceFieldsState.VerifiedNoChanges :
@@ -701,19 +719,22 @@ namespace SmartMetadataMatcher
                 }
             }
             finally {bulkMarking = false;}
-            bool needsSetup = !new CatalogCredentialStore(dataPath).HasSavedCredentials;
+            needsSetup = !new CatalogCredentialStore(dataPath).HasSavedCredentials;
             noticeFrame.Visibility = recoveryBlocked || needsSetup || items.Count == 0 ?
                 Visibility.Visible : Visibility.Collapsed;
-            notice.Text = recoveryBlocked ?
-                "Imports and undo are paused. Open History → Recovery status for details." :
-                items.Count == 0 ? "Add games in Playnite, then reopen this workspace or press F5." :
-                "Connect IGDB in Settings, then scan your games for matches.";
+            notice.Text = recoveryBlocked ? "Imports and undo are paused. Check the interrupted update before making changes." :
+                items.Count == 0 ? "No games found. Add games in Playnite, then reload the library." :
+                "Connect to the Internet Game Database (IGDB) once to find missing game details and artwork.";
+            noticeAction.Visibility=noticeFrame.Visibility;
+            SetReviewAction(noticeAction,recoveryBlocked ? "\uE721" : items.Count==0 ? "\uE72C" : "\uE774",
+                recoveryBlocked ? "Recovery status" : items.Count==0 ? "Reload library" : "Connect IGDB",
+                !BusyForNavigation(),true);
             var counts = Enumerable.Range(0, LibraryViews.Length)
                 .Select(index => items.Count(x => InScope(x, index))).ToArray();
             UpdateLibraryViewCounts(counts);
             metricChoices.Text = counts[1].ToString();
             metricImprove.Text = counts[ImproveView].ToString();
-            notice.Foreground = recoveryBlocked ? Warning : Muted;
+            notice.Foreground = recoveryBlocked ? Warning : Text;
             noticeFrame.BorderBrush = recoveryBlocked ? Warning : SoftStroke;
             // Rebuild platform options without firing partial-state filters mid-reload.
             var oldPlatform = platformFilter == null ? null : platformFilter.SelectedItem as string;
@@ -850,6 +871,7 @@ namespace SmartMetadataMatcher
                 markShownCheck.IsChecked = visibleMarked == 0 ? (bool?)false :
                     visibleMarked == visible.Count ? (bool?)true : null;
             }
+            if (clearHighlight!=null) clearHighlight.Visibility=highlighted>0 ? Visibility.Visible : Visibility.Collapsed;
             markTraySummary.Text = highlighted + " selected" +
                 (markedIds.Count == 0 ? "" : " · " + markedIds.Count + " saved for later" +
                     (markedIds.Count > visibleMarked ? " (" + (markedIds.Count - visibleMarked) + " outside this view)" : ""));
@@ -886,12 +908,14 @@ namespace SmartMetadataMatcher
                      (row.Source ?? "") + " " + (row.Candidate ?? "") + " " + (row.Status ?? ""))
                         .IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
             };
-            view.Refresh();
+            // Setting Filter refreshes the view. Do not refresh it a second time.
+            overviewCurrent=false;
             var visible = view.Cast<object>().OfType<LibraryWorkspaceItem>().ToList();
             var focused = visible.FirstOrDefault(x => x.GameId == focusedId);
             if (focused != null && !Highlighted().Contains(focused)) table.SelectedItem = focused;
-            else if (table.SelectedItem == null || !view.Contains(table.SelectedItem))
-                table.SelectedItem = visible.FirstOrDefault();
+            // A new view must never replace a filtered-out selection with a different game.
+            else if (table.SelectedItem != null && !view.Contains(table.SelectedItem))
+                table.SelectedItems.Clear();
             if (listSummary != null)
                 listSummary.Text = visible.Count + " shown of " + items.Count +
                     (visible.Count == 0 ? (selected==ImproveView && term.Length==0 && platform=="All platforms" ?
@@ -931,11 +955,6 @@ namespace SmartMetadataMatcher
             catch (Exception) {target.Source = null;}
             return target.Source != null;
         }
-        private static bool ValidImageId(string id)
-        {
-            return !String.IsNullOrWhiteSpace(id) && id.Length <= 70 &&
-                System.Text.RegularExpressions.Regex.IsMatch(id, @"^[A-Za-z0-9_]+$");
-        }
         private void ClearSuggestedArtwork()
         {
             if (suggestedCover != null) suggestedCover.Source = null;
@@ -943,7 +962,7 @@ namespace SmartMetadataMatcher
         }
         private static BitmapImage SuggestedArtworkImage(string id, string size, int decodeWidth)
         {
-            if (!ValidImageId(id)) return null;
+            if (!MetadataPlan.SafeImageId(id)) return null;
             var image = new BitmapImage();
             image.BeginInit();
             image.DecodePixelWidth = decodeWidth;
@@ -1034,6 +1053,7 @@ namespace SmartMetadataMatcher
             if (BusyForNavigation() || table == null) return;
             var row = table.SelectedItem as LibraryWorkspaceItem;
             if (row == null || !row.CanMark || !row.FromSaved) return;
+            if (needsSetup) {ShowIgdbSettings();return;}
             if (row.Group==WorkspaceTaskGroup.NotFound || row.Group==WorkspaceTaskGroup.NoNewInformation)
             {
                 ShowIdentitySearch(row.GameId,false);
@@ -1534,7 +1554,7 @@ namespace SmartMetadataMatcher
             try
             {
                 if (!chosen.All(x=>NativeIdentityReady(x)))
-                    throw new InvalidOperationException("Every selected game needs current human confirmation or fresh strict evidence.");
+                    throw new InvalidOperationException("Check the match for each selected game before applying changes.");
                 if (!WorkspaceBatchLivePreflight.DetailedPlanReady(plan,verifiedTargets,verifiedDetails))
                     throw new InvalidOperationException("Check exact IGDB fields for every selected game first.");
                 frozen=WorkspaceReviewContract.Capture(plan,verifiedTargets,verifiedDetails);
@@ -1559,7 +1579,7 @@ namespace SmartMetadataMatcher
                     bool strict = !selected.IdentityConfirmed && FreshStrictReady(selected,current);
                     if (!strict && !confirmed.TryMatch(current.Id,current.Name,current.Platform,
                         target.IgdbId,target.CatalogTitle))
-                        throw new InvalidOperationException("IGDB identity has no current confirmation or strict evidence for "+selected.Title+".");
+                        throw new InvalidOperationException("Check or confirm the IGDB match for "+selected.Title+".");
                     approved.Add(new WorkspaceNativeBatchEntry {
                         FreshStrict=strict,
                         GameId=selected.GameId, IgdbId=target.IgdbId,
@@ -1602,7 +1622,7 @@ namespace SmartMetadataMatcher
                     if (entry.FreshStrict)
                     {
                         if (selected.IdentityConfirmed || !FreshStrictReady(selected,current))
-                            throw new InvalidOperationException("Fresh strict evidence expired or changed for "+entry.Snapshot.Name+".");
+                            throw new InvalidOperationException("The match needs to be checked again for "+entry.Snapshot.Name+".");
                     }
                     else if (!selected.IdentityConfirmed ||
                         !againConfirmed.TryMatch(current.Id,current.Name,current.Platform,
@@ -1679,7 +1699,7 @@ namespace SmartMetadataMatcher
             Dictionary<Guid,List<WorkspaceVerifiedFieldRow>> verifiedDetails)
         {
             var confirm=api.Dialogs.CreateWindow(new WindowCreationOptions {ShowMinimizeButton=false});
-            confirm.Title="Final Design C import approval — verified batch";
+            confirm.Title="Confirm changes to selected games";
             FitWindow(confirm,1060,730,550,415);
             confirm.Owner=reviewOwner;
             confirm.WindowStartupLocation=WindowStartupLocation.CenterOwner;
@@ -1692,8 +1712,9 @@ namespace SmartMetadataMatcher
             var footer=new StackPanel {Margin=new Thickness(0,10,0,0)};
             DockPanel.SetDock(footer,Dock.Bottom);body.Children.Add(footer);
             footer.Children.Add(Label("If you stop the import, completed games stay updated and can be undone in History.",12,Warning));
-            var backup=new CheckBox {Content="I verified a restorable backup of my Playnite library AND extension data.",
+            var backup=new CheckBox {Content=Label("I verified a restorable backup of my Playnite library AND extension data.",13,Text),
                 IsChecked=false,Foreground=Text,Margin=new Thickness(0,9,0,9)};
+            footer.Children.Add(BackupHelp());
             footer.Children.Add(backup);
             var buttons=new WrapPanel {HorizontalAlignment=HorizontalAlignment.Right};
             footer.Children.Add(buttons);
@@ -1776,7 +1797,7 @@ namespace SmartMetadataMatcher
             // Itemized final approval: no checkbox for disabling standard title
             // cleanup. Only Playnite's display Name may change, never ROM paths.
             var confirm=api.Dialogs.CreateWindow(new WindowCreationOptions {ShowMinimizeButton=false});
-            confirm.Title="Final Design C import approval — one game";
+            confirm.Title="Confirm changes to this game";
             FitWindow(confirm,900,650,550,400);
             confirm.Owner=reviewOwner;
             confirm.WindowStartupLocation=WindowStartupLocation.CenterOwner;
@@ -1791,8 +1812,9 @@ namespace SmartMetadataMatcher
                 ". Game files and launch settings stay unchanged.",12,Muted));
             var footer=new StackPanel {Margin=new Thickness(0,10,0,0)};
             DockPanel.SetDock(footer,Dock.Bottom);body.Children.Add(footer);
-            var backup=new CheckBox {Content="I verified a restorable backup of my Playnite library AND extension data.",
+            var backup=new CheckBox {Content=Label("I verified a restorable backup of my Playnite library AND extension data.",13,Text),
                 IsChecked=false,Foreground=Text,Margin=new Thickness(0,0,0,9)};
+            footer.Children.Add(BackupHelp());
             footer.Children.Add(backup);
             var buttons=new WrapPanel {HorizontalAlignment=HorizontalAlignment.Right};
             footer.Children.Add(buttons);
@@ -1820,7 +1842,7 @@ namespace SmartMetadataMatcher
                 if (strict)
                 {
                     if (!FreshStrictReady(selected,current))
-                        throw new InvalidOperationException("Fresh strict evidence changed during approval.");
+                        throw new InvalidOperationException("The match changed during approval. Check the game again.");
                 }
                 else EnsureConfirmedIdentity(current,target);
                 if (!approvedSnapshot.Matches(api.Database.Games[selected.GameId]))
@@ -1994,7 +2016,7 @@ namespace SmartMetadataMatcher
                     bool hadDraft = reviewState.HasDraft(item.GameId);
                     var draft = CurrentDraft(item);
                     if (hadDraft && draft == null)
-                        throw new InvalidOperationException("Staged draft is stale; recheck the game.");
+                        throw new InvalidOperationException("The game has changed. Check it again before editing.");
                     var target = WorkspaceBatchLivePreflight.Capture(input,catalogId,
                         item.CachedCatalogName,draft == null ? null : draft.Draft);
                     row.LiveCheck = "Queued";
@@ -2264,7 +2286,7 @@ namespace SmartMetadataMatcher
 
         private static string SavedEvidence(LibraryWorkspaceItem row)
         {
-            if (row == null || !row.FromSaved) return "No saved IGDB lookup for this game.";
+            if (row == null || !row.FromSaved) return "This game has no saved IGDB result.";
             if (row.StaleChoiceKey != null) return row.Detail;
             string title = row.CachedCatalogName ?? "(none)";
             string identity = String.IsNullOrWhiteSpace(row.CachedCatalogId) ? "No IGDB ID" :
@@ -2284,14 +2306,12 @@ namespace SmartMetadataMatcher
             if (row == null) return "Select a game to see its next step.";
             if (row.IdentityConflict!=null && row.Group==WorkspaceTaskGroup.NeedsChoice)
                 return "The saved identity conflicts with the catalog. Review any compatible alternatives.";
-            if (row.StaleChoiceKey != null && row.Group == WorkspaceTaskGroup.NeedsChoice) return row.Detail;
-            int missing = CatalogEnrichmentNeeds.Count(row.MissingMask);
+            if (row.StaleChoiceKey != null && (row.Group == WorkspaceTaskGroup.NeedsChoice ||
+                row.Group == WorkspaceTaskGroup.CheckNeeded)) return row.Detail;
             switch (row.Group)
             {
                 case WorkspaceTaskGroup.Suggestions:
-                    if (missing == 1)
-                        return row.Missing + " is missing. Scan & apply checks availability automatically.";
-                    return missing + " metadata fields are missing. Scan & apply checks availability automatically.";
+                    return "Scan & apply checks what IGDB can add. Existing values stay as they are.";
                 case WorkspaceTaskGroup.NeedsChoice:
                     return "Choose the correct release to preview available changes.";
                 case WorkspaceTaskGroup.NotFound:
@@ -2308,7 +2328,7 @@ namespace SmartMetadataMatcher
                         "Use Restore this game below to include it again. Your saved match is retained.";
                 case WorkspaceTaskGroup.NeedsRecovery:
                     return "A recovery record needs attention. Open History > Recovery status for " +
-                        "ledgers before making changes.";
+                        "details before making changes.";
                 case WorkspaceTaskGroup.NoNewInformation:
                     return row.MissingMask != 0 ?
                         row.Detail==CatalogScanRecord.CandidateNoAdditionsReason ? row.Detail :
@@ -2356,6 +2376,7 @@ namespace SmartMetadataMatcher
             if (!LiveFieldPreviewMatches(selected))
             {
                 if (selected==null || !selected.CanMark || !selected.FromSaved || selected.IdentityConflict!=null) return;
+                if (needsSetup) {ShowIgdbSettings();return;}
                 var id=selected.GameId;
                 CheckLiveFieldAvailability(()=>{
                     var focused=table.SelectedItem as LibraryWorkspaceItem;
@@ -2508,10 +2529,56 @@ namespace SmartMetadataMatcher
             }
         }
 
+        // The library entry point has no implicit selection. Show what is missing
+        // in the filtered scope, without an online lookup or loading every cover.
+        private void UpdateOverview()
+        {
+            if (overviewCurrent) return;
+            var shown=table.Items.OfType<LibraryWorkspaceItem>().ToList();
+            var eligible=shown.Where(x=>x.CanAutoScan && x.MissingMask!=0).ToList();
+            var body=new StackPanel {Margin=new Thickness(16,14,16,12)};
+            var title=Label(eligible.Count==0 ? (shown.Count==0 ? "No games shown" : "Nothing to scan here") :
+                "Missing details and artwork",18,Text);
+            title.FontWeight=FontWeights.SemiBold;
+            body.Children.Add(title);
+            var summary=Label(eligible.Count==0 ? (items.Count==0 ? notice.Text :
+                "Try another filter or select a game to see its status.") :
+                eligible.Count+(eligible.Count==1 ? " game can be checked." : " games can be checked.")+
+                " These counts show gaps in Playnite. IGDB may have only some of the missing information.",13,Muted);
+            summary.Margin=new Thickness(0,5,0,10);
+            body.Children.Add(summary);
+            if (eligible.Count>0)
+            {
+                foreach (CatalogMissingField field in Enum.GetValues(typeof(CatalogMissingField)))
+                {
+                    int bit=(int)field;
+                    if (bit==0) continue;
+                    int missing=eligible.Count(x=>(x.MissingMask & bit)!=0);
+                    if (missing==0) continue;
+                    var line=new DockPanel {Margin=new Thickness(0,4,0,4)};
+                    var value=Label(missing.ToString(),14,Accent);
+                    value.FontWeight=FontWeights.SemiBold;
+                    DockPanel.SetDock(value,Dock.Right);
+                    line.Children.Add(value);
+                    line.Children.Add(Label(CatalogEnrichmentNeeds.Describe(bit),13,Text));
+                    body.Children.Add(line);
+                }
+                var tip=Label("Select a game for details. Choose Review first to see changes before applying them.",13,Muted);
+                tip.Margin=new Thickness(0,12,0,0);
+                body.Children.Add(tip);
+            }
+            overview.Content=body;
+            overview.ScrollToTop();
+            overviewCurrent=true;
+        }
+
         private void UpdateInspector()
         {
             if (detailTitle == null) return;
             var row = table == null ? null : table.SelectedItem as LibraryWorkspaceItem;
+            overview.Visibility=row==null ? Visibility.Visible : Visibility.Collapsed;
+            gameInspector.Visibility=row==null ? Visibility.Collapsed : Visibility.Visible;
+            if (row==null) UpdateOverview();
             detailTitle.Text = row == null ? "Choose a game" : row.Title;
             detailPlatform.Text = row == null ? "" : row.Platform +
                 (String.IsNullOrWhiteSpace(row.Source) ? "" : "  ·  Source: " + row.Source);
@@ -2520,7 +2587,8 @@ namespace SmartMetadataMatcher
             detailMatch.Text = row == null || !row.FromSaved ? "" :
                 "IGDB: " + row.Candidate;
             detailMatch.Visibility = detailMatch.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-            detailHelp.Text = NextStepFor(row);
+            detailHelp.Text = row!=null && row.Group==WorkspaceTaskGroup.CheckNeeded && needsSetup && !recoveryBlocked ?
+                "Connect IGDB to check this game's missing fields." : NextStepFor(row);
             detailHelp.ToolTip = row == null ? null : row.Detail;
             if (detailEvidence != null) detailEvidence.Text = SavedEvidence(row);
             if (identitySearchButton != null)
@@ -2570,6 +2638,7 @@ namespace SmartMetadataMatcher
             }
             if (editDraftButton != null)
             {
+                editDraftButton.Visibility=hasSavedId && row.IdentityConflict==null ? Visibility.Visible : Visibility.Collapsed;
                 editDraftButton.IsEnabled = !BusyForNavigation() && hasSavedId && row.IdentityConflict==null;
                 editDraftButton.Content = IconLabel("\uE70F", draftState == null ?
                     "Customize metadata" : "Edit saved metadata choices", Text);
@@ -2592,6 +2661,7 @@ namespace SmartMetadataMatcher
                 int count = row == null ? 0 : CatalogEnrichmentNeeds.Count(row.MissingMask);
                 detailFieldSummary.Text = row == null ? "No game selected" :
                     count + (count == 1 ? " missing field" : " missing fields") +
+                    (count>0 ? " · " + row.Missing.Replace("; ",", ") : "") +
                     (hasLiveFields ? " · " + reviewState.LiveFields.PossibleAdditions +
                         " possible addition" + (reviewState.LiveFields.PossibleAdditions == 1 ? "" : "s") :
                         row != null && row.Group == WorkspaceTaskGroup.NoNewInformation && row.MissingMask != 0 ?
@@ -2604,10 +2674,10 @@ namespace SmartMetadataMatcher
             }
             if (liveFieldStatus != null)
             {
-                liveFieldStatus.Text = checkingLiveFields ? "Checking exact IGDB record (read-only)..." :
+                liveFieldStatus.Text = checkingLiveFields ? "Checking for missing fields on IGDB..." :
                     hasLiveFields ? "Exact IGDB record fetched this session. Potential additions only: " +
                     "media downloads, identity and import still require verification and approval." :
-                    "Customize metadata to check available values.";
+                    hasSavedId ? "Customize metadata to check available values." : "Check the match before comparing IGDB values.";
                 liveFieldStatus.Foreground = hasLiveFields ? Good : Muted;
             }
             if (fieldComparison != null)
@@ -2650,7 +2720,7 @@ namespace SmartMetadataMatcher
                     "No local artwork to display. Internet artwork is not loaded automatically.";
             }
             suggestedArtButton.IsEnabled = row.FromSaved &&
-                (ValidImageId(row.SuggestedCoverId) || ValidImageId(row.SuggestedScreenshotId));
+                (MetadataPlan.SafeImageId(row.SuggestedCoverId) || MetadataPlan.SafeImageId(row.SuggestedScreenshotId));
         }
 
         // Verify the live Playnite state BEFORE changing the lookup or confirmation
@@ -2834,13 +2904,14 @@ namespace SmartMetadataMatcher
             return input;
         }
         private static List<IdentityChoiceRow> DisplayCandidateRows(IEnumerable<CatalogGame> games,
-            CatalogInput local, ISet<long> rejected, out int incompatible,bool incomplete=false)
+            CatalogInput local, ISet<long> rejected, out int incompatible,bool incomplete=false,long verifiedId=0)
         {
             var ranked=WorkspaceIdentityRules.RankOptions(local,games,rejected,out incompatible);
-            long suggested=incomplete ? 0 : WorkspaceIdentityRules.SuggestedChoice(ranked);
+            long suggested=incomplete ? 0 : WorkspaceIdentityRules.SuggestedChoice(ranked,verifiedId);
             return ranked.Take(25).Select(x=>new IdentityChoiceRow {Record=x.Game,
                 IsSuggested=x.Game.Id==suggested,
                 DecisionDetail=incomplete ? "Search incomplete · retry before accepting a recommendation." :
+                    x.Game.Id==suggested && verifiedId>0 ? "Title and release checked · confirm this match." :
                     x.Fit==IdentityPlatformFit.Unknown ? "Platform missing · verify the release." :
                     x.EditionConflict ? "The edition differs · verify the release." :
                     x.AliasOnly ? "An alternate name agrees · the official title differs." :
@@ -2867,6 +2938,7 @@ namespace SmartMetadataMatcher
             if (BusyForNavigation() || selectedGameId == Guid.Empty) return false;
             var selected = items.FirstOrDefault(x => x.GameId == selectedGameId);
             if (selected == null || !selected.FromSaved || !selected.CanMark) return false;
+            if (needsSetup) {ShowIgdbSettings();return false;}
             CatalogCredentialData credentials;
             CatalogInput before;
             try {before=CurrentIdentityInput(selected); credentials = IdentityCredentials();}
@@ -3157,6 +3229,7 @@ namespace SmartMetadataMatcher
         private void StartConfirmIdentity()
         {
             if (scanning) return;
+            if (needsSetup) {ShowIgdbSettings();return;}
             var selected = table == null ? null : table.SelectedItem as LibraryWorkspaceItem;
             long igdbId;
             if (selected == null || !selected.FromSaved || !selected.CanMark ||
@@ -3310,10 +3383,19 @@ namespace SmartMetadataMatcher
             nav.Children.Add(NavigationTab("Needs attention", Warning, 1, out metricChoices));
             noticeFrame = Frame(Panel, SoftStroke, new Thickness(9, 6, 9, 6));
             noticeFrame.Margin = new Thickness(0, 0, 0, 8);
-            notice = Label("Scan & apply fills verified missing fields after authorization.", 11, Muted);
-            noticeFrame.Child = notice;
-            // The scanner has one concise status line instead of a second warning
-            // banner. Credentials live with other utilities in the header.
+            notice = Label("",13,Text);
+            var prompt=new DockPanel();
+            noticeAction=ActionButton("Connect IGDB","\uE774",()=>{
+                if (BusyForNavigation()) return;
+                if (recoveryBlocked) ShowWorkspaceRecoveryStatus();
+                else if (items.Count==0) SafeReload();
+                else ShowIgdbSettings();
+            },true);
+            noticeAction.Margin=new Thickness(10,0,0,0);
+            DockPanel.SetDock(noticeAction,Dock.Right);
+            prompt.Children.Add(noticeAction);
+            prompt.Children.Add(notice);
+            noticeFrame.Child=prompt;
             noticeFrame.Visibility = Visibility.Collapsed;
             header.Children.Add(noticeFrame);
             // Full-width bottom action bar: direct actions for selected or visible games.
@@ -3340,6 +3422,9 @@ namespace SmartMetadataMatcher
             reviewBeforeApplying.ToolTip="Prepare matches and a review plan. No metadata is written without separate itemized approval.";
             scanActions.Children.Add(reviewBeforeApplying);
             scanActions.Children.Add(markedScanButton);
+            batchButton=ActionButton("Select a batch...","\uE8FD",ShowBatchChoices);
+            batchButton.Visibility=Visibility.Collapsed;
+            scanActions.Children.Add(batchButton);
             scanActions.Children.Add(visibleScanButton);
             scanActions.Children.Add(automaticScanButton);
             automaticResultButton=ActionButton("View last results", "\uE9D9", ShowLastAutomaticResult);
@@ -3465,6 +3550,14 @@ namespace SmartMetadataMatcher
             markTraySummary = Label("0 selected", 13, Text);
             markTraySummary.Margin=new Thickness(0,0,12,0);
             markControls.Children.Insert(0,markTraySummary);
+            clearHighlight=ActionButton("Clear selection","\uE711",()=>{
+                if (table==null || BusyForNavigation() || ShowingScanResults) return;
+                table.SelectedItems.Clear();
+                table.Focus();
+            });
+            clearHighlight.ToolTip="Return to the overview. Your saved selection and filters stay in place.";
+            clearHighlight.Visibility=Visibility.Collapsed;
+            markControls.Children.Insert(1,clearHighlight);
             table = new DataGrid {
                 AutoGenerateColumns = false, IsReadOnly = true,
                 CanUserAddRows = false, CanUserDeleteRows = false,
@@ -3540,6 +3633,13 @@ namespace SmartMetadataMatcher
             table.Columns[2].Width = new DataGridLength(0.95, DataGridLengthUnitType.Star);
             table.Columns[3].Width = new DataGridLength(1.30, DataGridLengthUnitType.Star);
             table.Columns[4].Width = new DataGridLength(1.15, DataGridLengthUnitType.Star);
+            // Keep the main columns readable when the inspector is wide. The
+            // selected game's suggested match is also visible in the inspector.
+            table.SizeChanged+=(sender,args)=>{
+                if (!args.WidthChanged || table.Columns.Count<5) return;
+                table.Columns[4].Visibility=args.NewSize.Width<600 ? Visibility.Collapsed : Visibility.Visible;
+                table.Columns[3].Visibility=args.NewSize.Width<455 ? Visibility.Collapsed : Visibility.Visible;
+            };
             table.SelectionChanged += (sender, args) => {if (!restoringSelection) UpdateScanControls();};
             table.PreviewKeyDown += (sender, args) => {
                 if (args.Key == Key.M && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
@@ -3666,7 +3766,14 @@ namespace SmartMetadataMatcher
             Grid.SetColumn(splitter, 1); columns.Children.Add(splitter);
             var inspector = Frame(Panel, Stroke, new Thickness(0));
             Grid.SetColumn(inspector, 2); columns.Children.Add(inspector);
-            var inspectorLayout = new DockPanel(); inspector.Child = inspectorLayout;
+            var inspectorPages=new Grid();
+            inspector.Child=inspectorPages;
+            var inspectorLayout = new DockPanel();
+            gameInspector=inspectorLayout;
+            inspectorPages.Children.Add(inspectorLayout);
+            overview=new ScrollViewer {VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+            inspectorPages.Children.Add(overview);
             var inspectorHeading = new Grid {Margin = new Thickness(13, 8, 10, 7)};
             inspectorHeading.ColumnDefinitions.Add(new ColumnDefinition {Width = new GridLength(1, GridUnitType.Star)});
             inspectorHeading.ColumnDefinitions.Add(new ColumnDefinition {Width = GridLength.Auto});
@@ -3759,13 +3866,13 @@ namespace SmartMetadataMatcher
                 "or type a custom display title or description. Other field values are not inline-editable. " +
                 "The draft is session-only; import still needs verification and approval.";
             ToolTipService.SetShowOnDisabled(editDraftButton, true);
-            customFields.Children.Add(editDraftButton);
-            customFields.Children.Add(cancelFieldCheckButton);
+            nextBody.Children.Add(editDraftButton);
+            nextBody.Children.Add(cancelFieldCheckButton);
             customFields.Children.Add(liveFieldStatus);
             draftStatus = Label("No draft saved.", 11, Muted);
             draftStatus.Margin = new Thickness(0, 0, 0, 4);
-            customFields.Children.Add(draftStatus);
-            nextBody.Children.Add(new Expander {Header="Customize metadata",IsExpanded=false,
+            nextBody.Children.Add(draftStatus);
+            nextBody.Children.Add(new Expander {Header="Field comparison",IsExpanded=false,
                 Foreground=Text,Background=Panel,Content=customFields});
             nextCard.Child = nextBody;
             detail.Children.Add(nextCard);
@@ -3774,7 +3881,7 @@ namespace SmartMetadataMatcher
             // no longer competes with the primary review and field-check actions.
             var manageBody = new StackPanel {Margin = new Thickness(9, 7, 5, 4)};
             var identityActions = new WrapPanel {Margin = new Thickness(0, 0, 0, 8)};
-            identitySearchButton = ActionButton("Find / correct IGDB match", "\uE721", ShowIdentitySearch);
+            identitySearchButton = ActionButton("Find or change match", "\uE721", ShowIdentitySearch);
             identitySearchButton.ToolTip = "Search IGDB or enter an exact ID; choosing an identity does not confirm or import it";
             identityActions.Children.Add(identitySearchButton);
             identityConfirmButton = ActionButton("Confirm saved identity", "\uE8FB", StartConfirmIdentity);
@@ -3790,9 +3897,9 @@ namespace SmartMetadataMatcher
             ignoreRestoreButton.Margin = new Thickness(0, 0, 0, 9);
             manageBody.Children.Add(ignoreRestoreButton);
             var evidencePanel = new StackPanel {Margin = new Thickness(2, 0, 0, 7)};
-            detailEvidence = Label("No saved IGDB lookup for this game.", 11, Muted);
+            detailEvidence = Label("This game has no saved IGDB result.", 11, Muted);
             evidencePanel.Children.Add(detailEvidence);
-            manageBody.Children.Add(new Expander {Header = "Saved match evidence · not verified",
+            manageBody.Children.Add(new Expander {Header = "About this saved match",
                 IsExpanded = false, Foreground = Muted, Background = Panel,
                 Margin = new Thickness(0, 0, 0, 7), Content = evidencePanel});
             detail.Children.Add(new Expander {Header = "Game actions",
@@ -3906,7 +4013,8 @@ namespace SmartMetadataMatcher
             }
             finally { restoringSelection = false; }
             if (table.SelectedItem != null) table.ScrollIntoView(table.SelectedItem);
-            scanStatus.Text = table.SelectedItems.Count + " of " + ids.Count + " Playnite selections shown.";
+            scanStatus.Text = table.SelectedItems.Count==ids.Count ? "" :
+                table.SelectedItems.Count + " of " + ids.Count + " Playnite selections shown.";
         }
 
         private void SafeReload()
@@ -3923,6 +4031,8 @@ namespace SmartMetadataMatcher
                 markedIds.Clear();
                 table.ItemsSource = null;
                 noticeFrame.Visibility = Visibility.Visible;
+                noticeAction.Visibility = Visibility.Collapsed;
+                overviewCurrent=false;
                 notice.Text = "Read-only data check failed: " + ex.Message +
                     " Open History for Recovery status. No data was changed.";
                 notice.Foreground = Warning;

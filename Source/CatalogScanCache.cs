@@ -25,6 +25,8 @@ namespace SmartMetadataMatcher
         [DataMember(EmitDefaultValue=false)] public uint SteamAppId;
         [DataMember(EmitDefaultValue=false)] public string StrictBinding;
         [DataMember(EmitDefaultValue=false)] public string ProviderFacts;
+        [DataMember(EmitDefaultValue=false)] public long CollectionId;
+        [DataMember(EmitDefaultValue=false)] public long BaseReleaseId;
         // A contradictory exact identity check revokes proof and availability.
         // A machine choice may be rediscovered; explicit decisions stay protected.
         [DataMember(EmitDefaultValue=false)] public string IdentityConflict;
@@ -40,7 +42,7 @@ namespace SmartMetadataMatcher
         [DataMember(EmitDefaultValue=false)] public string NoCompatibleChoice;
 
         private const int CurrentAvailabilityPolicy=2;
-        internal const int CurrentAssessmentPolicy=6;
+        internal const int CurrentAssessmentPolicy=9;
         [DataMember(EmitDefaultValue=false)] public int AssessmentPolicy;
 
         internal bool HasRecentAssessment(DateTime now)
@@ -148,9 +150,11 @@ namespace SmartMetadataMatcher
             using (var writer = new BinaryWriter(bytes))
             using (var hash = SHA256.Create())
             {
-                foreach (var value in new[] {"strict-rivals-v7",GameId.ToString("D"),Name,Platform,
+                foreach (var value in new[] {"strict-rivals-v8",GameId.ToString("D"),Name,Platform,
                     LocalReleaseYear.GetValueOrDefault().ToString(CultureInfo.InvariantCulture),
                     SteamAppId.ToString(CultureInfo.InvariantCulture),CatalogId,Candidate,ScannedUtc,ProviderFacts}) writer.Write(value ?? "");
+                if (CollectionId>0) writer.Write(CollectionId);
+                if (BaseReleaseId>0) { writer.Write("Platform edition"); writer.Write(BaseReleaseId); }
                 writer.Flush();
                 return Convert.ToBase64String(hash.ComputeHash(bytes.ToArray()));
             }
@@ -175,7 +179,7 @@ namespace SmartMetadataMatcher
 
         internal bool MatchesProviderFacts(CatalogInput input,CatalogGame exact)
         {
-            return !String.IsNullOrEmpty(ProviderFacts) && ProviderFacts==CatalogSmartResolver.DecisionFacts(input,exact);
+            return !String.IsNullOrEmpty(ProviderFacts) && ProviderFacts==CatalogSmartResolver.DecisionFacts(input,exact,CollectionId,BaseReleaseId);
         }
 
         internal FreshStrictEvidence RestoreProof(CatalogInput input,long id)
@@ -184,7 +188,7 @@ namespace SmartMetadataMatcher
                 input.Platform!=Platform || input.LocalReleaseYear!=LocalReleaseYear || input.SteamAppId!=SteamAppId ||
                 id.ToString(CultureInfo.InvariantCulture)!=CatalogId) return null;
             return new FreshStrictEvidence {Snapshot=input,IgdbId=id,CatalogTitle=Candidate,
-                CacheTimestamp=ScannedUtc,ProviderFacts=ProviderFacts,VerifiedUtc=DateTime.Parse(ScannedUtc,CultureInfo.InvariantCulture,
+                CacheTimestamp=ScannedUtc,ProviderFacts=ProviderFacts,CollectionId=CollectionId,BaseReleaseId=BaseReleaseId,VerifiedUtc=DateTime.Parse(ScannedUtc,CultureInfo.InvariantCulture,
                     DateTimeStyles.RoundtripKind)};
         }
 
@@ -729,6 +733,8 @@ namespace SmartMetadataMatcher
                 record.CandidateCheckIncomplete=false;
                 record.IncompleteFieldMask=0;
                 record.ProviderFacts=proof.ProviderFacts;
+                record.CollectionId=proof.CollectionId;
+                record.BaseReleaseId=proof.BaseReleaseId;
                 record.StrictBinding=record.IdentityBinding();
                 updated.Add(record);
             }

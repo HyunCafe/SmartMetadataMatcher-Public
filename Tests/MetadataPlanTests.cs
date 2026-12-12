@@ -20,6 +20,8 @@ internal static class MetadataPlanTests
         Check(MetadataPlan.SafeImageId("co1a2_3-X") && !MetadataPlan.SafeImageId("../oops") &&
             !MetadataPlan.SafeImageId("https://example.org"), "image ID containment");
         var jpg=new byte[128]; jpg[0]=255; jpg[1]=216; jpg[126]=255; jpg[127]=217;
+        Check(MetadataPlan.SafeImageId(new string('a',80)) && !MetadataPlan.SafeImageId(new string('a',81)) &&
+            !MetadataPlan.SafeImageId("abc") && !MetadataPlan.SafeImageId("cover01\n"), "shared preview and download image ID bounds");
         Check(MetadataPlan.LooksLikeJpeg(jpg), "JPEG signature");
         jpg[127]=0;
         Check(!MetadataPlan.LooksLikeJpeg(jpg), "reject invalid JPEG");

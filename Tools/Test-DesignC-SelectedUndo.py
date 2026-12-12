@@ -10,6 +10,8 @@ writer=(root/'Source/CatalogEnrichmentWriter.cs').read_text(encoding='utf-8-sig'
 test=(root/'Tools/Test-DesignC-HistoryUndo.py').read_text(encoding='utf-8-sig')
 checks={
  'selected UI entry point':'Undo selected recent...' in ui and 'UndoSelectedFromHistory(Window historyDialog, DataGrid historyGrid)' in ui,
+ 'both undo handlers release busy state before refreshing scan actions':
+  ui.count('finally { reviewState.Import.Complete(); UpdateScanControls(); }') == 2,
  'latest-only UI stays':'Undo latest import...' in ui and 'UndoLatestFromHistory(dialog)' in ui,
  'identity from actual journal':'OperationId = x.OperationId' in ui and 'public Guid OperationId {get; set;}' in ui,
  'selected frozen before confirmation':'var chosen = historyGrid.SelectedItems.OfType<WorkspaceHistoryPreviewRow>().ToList();' in ui,

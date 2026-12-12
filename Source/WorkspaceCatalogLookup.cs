@@ -279,7 +279,9 @@ namespace SmartMetadataMatcher
                         record = WorkspaceRefreshPolicy.ResolveDiscovery(ruledOut || match.NoCompatibleMatch ? null : prior,record,input,strict);
                         if (strict)
                         {
-                            record.ProviderFacts=CatalogSmartResolver.DecisionFacts(input,game);
+                            record.CollectionId=match.CollectionId;
+                            record.BaseReleaseId=match.BaseReleaseId;
+                            record.ProviderFacts=CatalogSmartResolver.DecisionFacts(input,game,match.CollectionId,match.BaseReleaseId);
                             record.StrictBinding = record.IdentityBinding();
                         }
                         if (!strict)
@@ -301,7 +303,7 @@ namespace SmartMetadataMatcher
                         else checkpoints.Add(record, DateTime.UtcNow);
                         if (strict && game != null)
                             outcome.Strict.Add(new FreshStrictEvidence {Snapshot=input, IgdbId=game.Id,
-                                CatalogTitle=game.Name, CacheTimestamp=record.ScannedUtc,ProviderFacts=record.ProviderFacts});
+                                CatalogTitle=game.Name, CacheTimestamp=record.ScannedUtc,ProviderFacts=record.ProviderFacts,CollectionId=record.CollectionId,BaseReleaseId=record.BaseReleaseId});
                         outcome.Completed++;
                         if (report != null) report(outcome.Completed, queue.Count);
                     }
